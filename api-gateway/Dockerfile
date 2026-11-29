@@ -22,4 +22,8 @@ RUN php artisan package:discover --ansi
 
 EXPOSE 8000
 
-CMD ["php", "artisan", "serve", "--host=0.0.0.0", "--port=8000"]
+# Varios procesos: analítica consulta existencias a través del gateway mientras este atiende
+# el entrenamiento. Con uno solo se bloquearían entre sí. Laravel exige --no-reload.
+ENV PHP_CLI_SERVER_WORKERS=4
+
+CMD ["php", "artisan", "serve", "--host=0.0.0.0", "--port=8000", "--no-reload"]
