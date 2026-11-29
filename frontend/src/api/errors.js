@@ -29,7 +29,14 @@ function aplanar(valor, ruta = '', salida = {}) {
   return salida;
 }
 
+// Validación hecha en el navegador antes de llamar al API.
+export class ErrorFormulario extends Error {}
+
 export function leerError(error, porDefecto = 'No se pudo completar la operación.') {
+  if (error instanceof ErrorFormulario) {
+    return { status: null, codigo: null, mensaje: error.message, campos: {}, fueraDeServicio: false };
+  }
+
   const status = error?.response?.status ?? null;
   const data = error?.response?.data;
 

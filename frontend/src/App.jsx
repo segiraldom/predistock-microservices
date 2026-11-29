@@ -8,6 +8,12 @@ import AnalyticsPage from './pages/AnalyticsPage';
 import UsersPage from './pages/UsersPage';
 import CatalogPage from './pages/CatalogPage';
 import InventoryPage from './pages/InventoryPage';
+import SeccionExistencias from './pages/existencias/SeccionExistencias';
+import MovimientosPage from './pages/existencias/MovimientosPage';
+import TrasladosPage from './pages/existencias/TrasladosPage';
+import OrdenesPage from './pages/existencias/OrdenesPage';
+import DevolucionesPage from './pages/existencias/DevolucionesPage';
+import LotesPage from './pages/existencias/LotesPage';
 
 function DashboardShell() {
   const { user, hasRole, loading } = useAuth();
@@ -20,7 +26,14 @@ function DashboardShell() {
         <Routes>
           <Route path="/analytics" element={<AnalyticsPage />} />
           <Route path="/catalogo" element={<CatalogPage />} />
-          <Route path="/existencias" element={<InventoryPage />} />
+          <Route path="/existencias" element={<SeccionExistencias />}>
+            <Route index element={<InventoryPage />} />
+            <Route path="movimientos" element={<MovimientosPage />} />
+            <Route path="traslados" element={<TrasladosPage />} />
+            <Route path="ordenes" element={<OrdenesPage />} />
+            <Route path="devoluciones" element={<DevolucionesPage />} />
+            <Route path="lotes" element={<LotesPage />} />
+          </Route>
           <Route path="/usuarios" element={<UsersPage />} />
           <Route path="*" element={<Navigate to={hasRole('OPERADOR_BODEGA') ? '/existencias' : '/analytics'} replace />} />
         </Routes>

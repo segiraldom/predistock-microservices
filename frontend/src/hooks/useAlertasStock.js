@@ -3,12 +3,13 @@ import { useLocation } from 'react-router-dom';
 import { listarStock } from '../api/existencias';
 import { recorrerPaginas } from '../api/paginacion';
 import { useAuth } from '../context/AuthContext';
+import { EVENTO_STOCK } from '../utils/eventos';
 import { useConsulta } from './useConsulta';
 
 const REFRESCO_MS = 60000;
 
 // Productos por debajo de su stock mínimo. El operador solo ve los de su bodega.
-// Se actualiza al cambiar de sección y cada minuto.
+// Se actualiza al cambiar de sección, tras registrar una operación y cada minuto.
 export function useAlertasStock() {
   const { user, hasRole } = useAuth();
   const { pathname } = useLocation();
@@ -27,7 +28,11 @@ export function useAlertasStock() {
 
   useEffect(() => {
     const intervalo = setInterval(recargar, REFRESCO_MS);
-    return () => clearInterval(intervalo);
+    window.addEventListener(EVENTO_STOCK, recargar);
+    return () => {
+      clearInterval(intervalo);
+      window.removeEventListener(EVENTO_STOCK, recargar);
+    };
   }, [recargar]);
 
   const filtros = new URLSearchParams({ bajo_minimo: 'true' });

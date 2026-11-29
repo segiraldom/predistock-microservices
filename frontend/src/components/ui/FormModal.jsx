@@ -7,7 +7,7 @@ import Modal from './Modal';
 // Formulario en ventana modal. `children` puede ser una función que recibe los errores
 // por campo del API: {(errores) => <Campo etiqueta="Nombre" error={errores.nombre} ... />}
 export default function FormModal({
-  titulo, textoGuardar = 'Guardar', onGuardar, onCerrar, children,
+  titulo, textoGuardar = 'Guardar', ancho, onGuardar, onCerrar, children,
 }) {
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState(null);
@@ -28,7 +28,7 @@ export default function FormModal({
   const errores = error?.campos ?? {};
 
   return (
-    <Modal titulo={titulo} onCerrar={onCerrar} bloqueado={enviando}>
+    <Modal titulo={titulo} ancho={ancho} onCerrar={onCerrar} bloqueado={enviando}>
       <form onSubmit={enviar} className="space-y-4">
         {typeof children === 'function' ? children(errores) : children}
         {error && <Aviso>{error.mensaje}</Aviso>}

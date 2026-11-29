@@ -1,5 +1,7 @@
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import { listarStock } from '../api/existencias';
+import ModalMovimiento from '../components/existencias/ModalMovimiento';
+import ModalTraslado from '../components/existencias/ModalTraslado';
 import ServiceStatusCard from '../components/ServiceStatusCard';
 import Aviso from '../components/ui/Aviso';
 import Boton from '../components/ui/Boton';
@@ -7,15 +9,16 @@ import Campo from '../components/ui/Campo';
 import DataTable from '../components/ui/DataTable';
 import Insignia from '../components/ui/Insignia';
 import Paginacion from '../components/ui/Paginacion';
-import { useAuth } from '../context/AuthContext';
 import { useConsulta } from '../hooks/useConsulta';
 import { useFiltrosUrl } from '../hooks/useFiltrosUrl';
+import { usePermisos } from '../hooks/usePermisos';
 import { useReferencia } from '../hooks/useReferencia';
 import { formatoCantidad } from '../utils/formato';
 import { estadoDeStock } from '../utils/stock';
 
 export default function InventoryPage() {
-  const { hasRole } = useAuth();
+  const { puedeOperar } = usePermisos();
+  const [modal, setModal] = useState(null);
   const { leer, page, pageSize, cambiar, limpiar, hayParametros } = useFiltrosUrl();
 
   const bodegaId = leer('bodega_id');
@@ -75,15 +78,12 @@ export default function InventoryPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap justify-between items-center gap-3">
-        <h1 className="text-2xl font-bold text-slate-800">Control de Existencias por Bodega</h1>
-        {hasRole('ADMIN', 'OPERADOR_BODEGA') && (
-          <div className="flex gap-2">
-            <button className="bg-emerald-600 text-white px-3 py-2 rounded-md text-sm cursor-pointer">Registrar Movimiento</button>
-            <button className="bg-slate-800 text-white px-3 py-2 rounded-md text-sm cursor-pointer">Nuevo Traslado</button>
-          </div>
-        )}
-      </div>
+      {puedeOperar && (
+        <div className="flex flex-wrap justify-end gap-2">
+          <Boton onClick={() => setModal('movimiento')}>Registrar movimiento</Boton>
+          <Boton variante="oscuro" onClick={() => setModal('traslado')}>Nuevo traslado</Boton>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 items-end gap-3 rounded-lg border border-slate-200 bg-white p-4 shadow-sm sm:grid-cols-2 xl:grid-cols-[1fr_1fr_auto_auto]">
         <Campo
@@ -145,6 +145,17 @@ export default function InventoryPage() {
           />
         )}
       />
+
+      {modal === 'movimiento' && (
+        <ModalMovimiento
+          inicial={{ bodega_id: bodegaId, producto_id: productoId }}
+          onCerrar={() => setModal(null)}
+          onGuardado={recargar}
+        />
+      )}
+      {modal === 'traslado' && (
+        <ModalTraslado onCerrar={() => setModal(null)} onGuardado={recargar} />
+      )}
     </div>
   );
 }
