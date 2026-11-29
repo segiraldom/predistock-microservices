@@ -1,17 +1,21 @@
 import { useCallback, useState } from 'react';
 import { Search } from 'lucide-react';
-import { listarProductos } from '../api/catalogo';
+import { actualizarProducto, darDeBajaProducto, listarProductos } from '../api/catalogo';
 import DetalleProducto from '../components/catalogo/DetalleProducto';
+import ModalProducto from '../components/catalogo/ModalProducto';
 import ServiceStatusCard from '../components/ServiceStatusCard';
+import AccionesRegistro from '../components/ui/AccionesRegistro';
 import Aviso from '../components/ui/Aviso';
 import Boton from '../components/ui/Boton';
 import Campo from '../components/ui/Campo';
+import ConfirmarEstado from '../components/ui/ConfirmarEstado';
 import DataTable from '../components/ui/DataTable';
 import Insignia from '../components/ui/Insignia';
 import Paginacion from '../components/ui/Paginacion';
 import { useAuth } from '../context/AuthContext';
 import { useConsulta } from '../hooks/useConsulta';
 import { useFiltrosUrl } from '../hooks/useFiltrosUrl';
+import { useInvalidar } from '../hooks/useInvalidar';
 import { useReferencia } from '../hooks/useReferencia';
 import { ordenarComoArbol } from '../utils/categorias';
 import { formatoMoneda } from '../utils/formato';
@@ -19,7 +23,10 @@ import { formatoMoneda } from '../utils/formato';
 export default function CatalogPage() {
   const { hasRole } = useAuth();
   const { leer, page, pageSize, cambiar, limpiar, hayParametros } = useFiltrosUrl();
+  const esAdmin = hasRole('ADMIN');
+  const invalidar = useInvalidar();
   const [productoAbierto, setProductoAbierto] = useState(null);
+  const [accion, setAccion] = useState(null); // { tipo, producto }
 
   const nombre = leer('nombre');
   const codigo = leer('codigo');
@@ -92,16 +99,35 @@ export default function CatalogPage() {
     },
   ];
 
+  if (esAdmin) {
+    columnas.push({
+      clave: 'acciones',
+      titulo: 'Acciones',
+      render: (p) => (
+        <AccionesRegistro
+          activo={p.activo}
+          onEditar={() => setAccion({ tipo: 'editar', producto: p })}
+          onBaja={() => setAccion({ tipo: 'baja', producto: p })}
+          onReactivar={() => setAccion({ tipo: 'reactivar', producto: p })}
+        />
+      ),
+    });
+  }
+
+  const cerrarAccion = () => setAccion(null);
+  const guardado = () => {
+    recargar();
+    invalidar('productos');
+  };
+  const reactivar = accion?.tipo === 'reactivar';
+
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap justify-between items-center gap-3">
-        <h1 className="text-2xl font-bold text-slate-800">Catálogo de Productos y Proveedores</h1>
-        {hasRole('ADMIN') && (
-          <button className="bg-indigo-600 text-white px-4 py-2 rounded-md text-sm font-medium cursor-pointer">
-            + Nuevo Producto
-          </button>
-        )}
-      </div>
+      {esAdmin && (
+        <div className="flex justify-end">
+          <Boton onClick={() => setAccion({ tipo: 'editar' })}>Nuevo producto</Boton>
+        </div>
+      )}
 
       <div className="space-y-3 rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
         {/* La clave repone el texto de las cajas cuando los filtros cambian desde la URL. */}
@@ -178,6 +204,24 @@ export default function CatalogPage() {
 
       {productoAbierto !== null && (
         <DetalleProducto productoId={productoAbierto} onCerrar={() => setProductoAbierto(null)} />
+      )}
+      {accion?.tipo === 'editar' && (
+        <ModalProducto producto={accion.producto} onCerrar={cerrarAccion} onGuardado={guardado} />
+      )}
+      {(accion?.tipo === 'baja' || reactivar) && (
+        <ConfirmarEstado
+          reactivar={reactivar}
+          nombre={accion.producto.nombre}
+          efecto="El producto dejará de ofrecerse en nuevas operaciones. Su historial se conserva."
+          onCerrar={cerrarAccion}
+          onHecho={guardado}
+          onConfirmar={() => {
+            const { id, ...datosProducto } = accion.producto;
+            return reactivar
+              ? actualizarProducto(id, { ...datosProducto, activo: true })
+              : darDeBajaProducto(id);
+          }}
+        />
       )}
     </div>
   );

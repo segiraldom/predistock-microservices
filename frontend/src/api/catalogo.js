@@ -65,3 +65,21 @@ export const listarUnidades = () => get(`${BASE}/unidades-medida`);
 export const crearUnidad = (unidad) => post(`${BASE}/unidades-medida`, unidad);
 export const actualizarUnidad = (id, unidad) => put(`${BASE}/unidades-medida/${id}`, unidad);
 export const eliminarUnidad = (id) => borrar(`${BASE}/unidades-medida/${id}`);
+
+// Árbol completo, con activas e inactivas, para administrarlo.
+export async function listarCategoriasConInactivas() {
+  const nivelDe = async (padreId) => {
+    const listas = await Promise.all([true, false].map(
+      (activo) => listarCategorias({ padre_id: padreId, activo }),
+    ));
+    return listas.flat();
+  };
+  const todas = [];
+  let nivel = await nivelDe(undefined);
+  while (nivel.length > 0) {
+    todas.push(...nivel);
+    const hijas = await Promise.all(nivel.map((c) => nivelDe(c.id)));
+    nivel = hijas.flat();
+  }
+  return todas;
+}

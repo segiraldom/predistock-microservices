@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
 import { listarStock } from '../api/existencias';
 import ModalMovimiento from '../components/existencias/ModalMovimiento';
+import ModalStock from '../components/existencias/ModalStock';
 import ModalTraslado from '../components/existencias/ModalTraslado';
 import ServiceStatusCard from '../components/ServiceStatusCard';
 import Aviso from '../components/ui/Aviso';
@@ -17,8 +18,9 @@ import { formatoCantidad } from '../utils/formato';
 import { estadoDeStock } from '../utils/stock';
 
 export default function InventoryPage() {
-  const { puedeOperar } = usePermisos();
+  const { puedeOperar, esAdmin } = usePermisos();
   const [modal, setModal] = useState(null);
+  const [umbralDe, setUmbralDe] = useState(null);
   const { leer, page, pageSize, cambiar, limpiar, hayParametros } = useFiltrosUrl();
 
   const bodegaId = leer('bodega_id');
@@ -76,10 +78,21 @@ export default function InventoryPage() {
     },
   ];
 
+  if (esAdmin) {
+    columnas.push({
+      clave: 'acciones',
+      titulo: 'Acciones',
+      render: (e) => <Boton variante="secundario" onClick={() => setUmbralDe(e)}>Umbrales</Boton>,
+    });
+  }
+
   return (
     <div className="space-y-4">
       {puedeOperar && (
         <div className="flex flex-wrap justify-end gap-2">
+          {esAdmin && (
+            <Boton variante="secundario" onClick={() => setModal('registro')}>Registrar producto</Boton>
+          )}
           <Boton onClick={() => setModal('movimiento')}>Registrar movimiento</Boton>
           <Boton variante="oscuro" onClick={() => setModal('traslado')}>Nuevo traslado</Boton>
         </div>
@@ -155,6 +168,12 @@ export default function InventoryPage() {
       )}
       {modal === 'traslado' && (
         <ModalTraslado onCerrar={() => setModal(null)} onGuardado={recargar} />
+      )}
+      {modal === 'registro' && (
+        <ModalStock bodegaInicial={bodegaId} onCerrar={() => setModal(null)} onGuardado={recargar} />
+      )}
+      {umbralDe && (
+        <ModalStock existencia={umbralDe} onCerrar={() => setUmbralDe(null)} onGuardado={recargar} />
       )}
     </div>
   );
