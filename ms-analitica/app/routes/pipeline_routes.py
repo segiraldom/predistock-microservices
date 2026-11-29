@@ -4,7 +4,7 @@ from flask import Blueprint, jsonify
 from app.config import Config
 from app.database import get_db
 from app.models.entities import TrainedModel, InventorySegmentation, DemandPrediction, StockSuggestion
-from app.pipeline.collector import DataCollector
+from app.pipeline.collector import DataCollector, DataSourceUnavailable
 from app.pipeline.preprocessor import DataPipelineManager
 from app.pipeline.clustering import train_inventory_segmentation
 from app.pipeline.demand_predictor import train_demand_forecasting
@@ -27,6 +27,9 @@ def trigger_pipeline():
 
         if raw_df.empty:
             return jsonify({"error": "No se encontraron movimientos históricos"}), 400
+
+        # Se lee antes de entrenar: sin stock real no hay sugerencias que valgan
+        stock_map = collector.get_current_stock_map()
 
         # 2. Limpieza y escalado (RFM_03, RFM_04)
         preprocessor = DataPipelineManager()
@@ -77,13 +80,7 @@ def trigger_pipeline():
             ))
 
         # 5. Sugerencias de distribución y stock óptimo (RFM_07)
-        live_stock_map = collector.get_current_stock_map()
-        stock_map = {
-            (int(row['producto_id']), int(row['bodega_id'])): live_stock_map.get(
-                (int(row['producto_id']), int(row['bodega_id'])), 25
-            )
-            for _, row in forecast_res.iterrows()
-        }
+        # Un producto sin registro en la bodega cuenta con stock cero
         suggestions_df = calculate_stock_suggestions(forecast_res, stock_map)
 
         for _, row in suggestions_df.iterrows():
@@ -106,6 +103,9 @@ def trigger_pipeline():
             "records_processed": len(clean_df)
         }), 201
 
+    except DataSourceUnavailable as error:
+        db.rollback()
+        return jsonify({"status": "error", "message": str(error)}), 503
     except ValueError as ve:
         db.rollback()
         return jsonify({"status": "rejected", "detail": str(ve)}), 422

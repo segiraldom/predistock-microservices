@@ -1,6 +1,8 @@
 import pytest
 from app import create_app
 from app.database import Base, engine
+from app.pipeline.collector import DataCollector, DataSourceUnavailable
+from app.pipeline.seeder import generate_mock_historical_data
 
 @pytest.fixture
 def client():
@@ -11,13 +13,29 @@ def client():
             Base.metadata.create_all(bind=engine)
         yield client
 
+@pytest.fixture
+def datos_de_prueba(monkeypatch):
+    """El pipeline se prueba con datos sintéticos, sin depender de ms-existencias."""
+    monkeypatch.setattr(DataCollector, 'get_historical_movements', lambda self: generate_mock_historical_data())
+    monkeypatch.setattr(DataCollector, 'get_current_stock_map', lambda self: {(1, 1): 1000.0})
+
+def test_sin_stock_real_no_se_entrena(client, datos_de_prueba, monkeypatch):
+    def fallar(self):
+        raise DataSourceUnavailable('No fue posible consultar ms-existencias')
+    monkeypatch.setattr(DataCollector, 'get_current_stock_map', fallar)
+
+    response = client.post('/api/analytics/train')
+
+    assert response.status_code == 503
+    assert 'ms-existencias' in response.get_json()['message']
+
 def test_health_check(client):
     """Verifica que el servicio esté arriba."""
     response = client.get('/health')
     assert response.status_code == 200
     assert response.get_json()['status'] == 'UP'
 
-def test_pipeline_execution(client):
+def test_pipeline_execution(client, datos_de_prueba):
     """Prueba el ciclo de minería: K-Means, Random Forest y Reglas de Stock."""
     response = client.post('/api/analytics/train')
     assert response.status_code == 201
