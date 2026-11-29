@@ -1,9 +1,14 @@
 import { useEffect, useId, useRef } from 'react';
 import { X } from 'lucide-react';
 
+const ANCHOS = {
+  normal: 'w-[min(32rem,calc(100vw-2rem))]',
+  amplio: 'w-[min(44rem,calc(100vw-2rem))]',
+};
+
 // Ventana modal sobre <dialog>: el navegador retiene el foco y atiende la tecla Esc.
 // Montarla solo mientras deba estar abierta: {abierto && <Modal ... />}
-export default function Modal({ titulo, onCerrar, bloqueado = false, children }) {
+export default function Modal({ titulo, onCerrar, bloqueado = false, ancho = 'normal', children }) {
   const ref = useRef(null);
   const idTitulo = useId();
 
@@ -23,7 +28,7 @@ export default function Modal({ titulo, onCerrar, bloqueado = false, children })
         e.preventDefault();
         if (!bloqueado) onCerrar();
       }}
-      className="m-auto w-[min(32rem,calc(100vw-2rem))] rounded-lg p-0 shadow-xl backdrop:bg-slate-900/50"
+      className={`m-auto rounded-lg p-0 shadow-xl backdrop:bg-slate-900/50 ${ANCHOS[ancho]}`}
     >
       <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3">
         <h2 id={idTitulo} className="font-semibold text-slate-800">{titulo}</h2>

@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { NavLink } from 'react-router-dom';
-import { Bell, LogOut, Menu, X } from 'lucide-react';
+import { LogOut, Menu, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useAlertasStock } from '../hooks/useAlertasStock';
+import CampanaAlertas from './CampanaAlertas';
 
 const SECCIONES = [
   { ruta: '/analytics', texto: 'Analítica y ML', roles: ['ADMIN', 'ANALISTA'] },
@@ -11,9 +13,10 @@ const SECCIONES = [
 ];
 
 // Estructura común: menú lateral fijo en pantallas anchas y plegable en móvil.
-export default function Layout({ alertsCount, children }) {
+export default function Layout({ children }) {
   const { user, logout, hasRole } = useAuth();
   const [abierto, setAbierto] = useState(false);
+  const alertas = useAlertasStock();
 
   return (
     <div className="min-h-screen bg-slate-100 md:flex">
@@ -27,7 +30,8 @@ export default function Layout({ alertsCount, children }) {
         >
           <Menu className="w-6 h-6" />
         </button>
-        <span className="text-lg font-bold">PrediStock</span>
+        <span className="flex-1 text-lg font-bold">PrediStock</span>
+        <CampanaAlertas {...alertas} />
       </header>
 
       {abierto && (
@@ -46,14 +50,7 @@ export default function Layout({ alertsCount, children }) {
               <span className="text-xs text-slate-400">Rol: {user.rol}</span>
             </div>
             <div className="flex items-center gap-2">
-              <div className="relative rounded-lg bg-slate-800 p-1.5" title="Alertas de Stock">
-                <Bell className="w-4 h-4 text-slate-300" />
-                {alertsCount > 0 && (
-                  <span className="absolute -top-1 -right-1 rounded-full bg-red-500 px-1.5 text-[10px] font-bold text-white">
-                    {alertsCount}
-                  </span>
-                )}
-              </div>
+              <CampanaAlertas {...alertas} onClick={() => setAbierto(false)} />
               <button
                 type="button"
                 onClick={() => setAbierto(false)}

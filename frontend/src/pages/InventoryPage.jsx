@@ -1,27 +1,45 @@
-import { useCallback, useState } from 'react';
+import { useCallback } from 'react';
 import { listarStock } from '../api/existencias';
 import ServiceStatusCard from '../components/ServiceStatusCard';
 import Aviso from '../components/ui/Aviso';
+import Boton from '../components/ui/Boton';
+import Campo from '../components/ui/Campo';
 import DataTable from '../components/ui/DataTable';
+import Insignia from '../components/ui/Insignia';
 import Paginacion from '../components/ui/Paginacion';
 import { useAuth } from '../context/AuthContext';
 import { useConsulta } from '../hooks/useConsulta';
+import { useFiltrosUrl } from '../hooks/useFiltrosUrl';
 import { useReferencia } from '../hooks/useReferencia';
+import { formatoCantidad } from '../utils/formato';
+import { estadoDeStock } from '../utils/stock';
 
 export default function InventoryPage() {
   const { hasRole } = useAuth();
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(20);
+  const { leer, page, pageSize, cambiar, limpiar, hayParametros } = useFiltrosUrl();
 
-  const consulta = useCallback(() => listarStock({ page, page_size: pageSize }), [page, pageSize]);
+  const bodegaId = leer('bodega_id');
+  const productoId = leer('producto_id');
+  const bajoMinimo = leer('bajo_minimo') === 'true';
+
+  const consulta = useCallback(() => listarStock({
+    bodega_id: bodegaId,
+    producto_id: productoId,
+    bajo_minimo: bajoMinimo ? 'true' : '',
+    page,
+    page_size: pageSize,
+  }), [bodegaId, productoId, bajoMinimo, page, pageSize]);
   const { datos, cargando, error, recargar } = useConsulta(consulta);
   const bodegas = useReferencia('bodegas');
+  const productos = useReferencia('productos');
   const stock = datos?.items ?? [];
 
-  // Reintenta la tabla y, si también falló, la lista de apoyo.
+  const listaFallida = [bodegas, productos].filter((l) => l.error);
+  const reintentarListas = () => listaFallida.forEach((l) => l.recargar());
+  // Reintenta la tabla y, si también fallaron, las listas de los filtros.
   const reintentar = () => {
     recargar();
-    if (bodegas.error) bodegas.recargar();
+    reintentarListas();
   };
 
   if (error?.fueraDeServicio) {
@@ -38,10 +56,21 @@ export default function InventoryPage() {
       clave: 'producto_id',
       titulo: 'Producto',
       // producto_nombre llega vacío cuando existencias no alcanza a catálogo
-      render: (e) => e.producto_nombre ?? `Producto #${e.producto_id}`,
+      render: (e) => e.producto_nombre
+        ?? productos.porId.get(e.producto_id)?.nombre
+        ?? `Producto #${e.producto_id}`,
     },
-    { clave: 'cantidad', titulo: 'Cantidad Disponible', clase: 'font-bold' },
-    { clave: 'stock_minimo', titulo: 'Stock Mínimo', clase: 'text-slate-500' },
+    { clave: 'cantidad', titulo: 'Disponible', clase: 'font-bold', render: (e) => formatoCantidad(e.cantidad) },
+    { clave: 'stock_minimo', titulo: 'Mínimo', clase: 'text-slate-500', render: (e) => formatoCantidad(e.stock_minimo) },
+    { clave: 'stock_maximo', titulo: 'Máximo', clase: 'text-slate-500', render: (e) => formatoCantidad(e.stock_maximo) },
+    {
+      clave: 'estado',
+      titulo: 'Estado',
+      render: (e) => {
+        const { texto, tono } = estadoDeStock(e);
+        return <Insignia tono={tono}>{texto}</Insignia>;
+      },
+    },
   ];
 
   return (
@@ -56,9 +85,42 @@ export default function InventoryPage() {
         )}
       </div>
 
-      {!error && bodegas.error && (
-        <Aviso onReintentar={bodegas.recargar}>
-          No se pudo cargar la lista de bodegas: {bodegas.error.mensaje}
+      <div className="grid grid-cols-1 items-end gap-3 rounded-lg border border-slate-200 bg-white p-4 shadow-sm sm:grid-cols-2 xl:grid-cols-[1fr_1fr_auto_auto]">
+        <Campo
+          etiqueta="Bodega"
+          como="select"
+          value={bodegaId}
+          onChange={(e) => cambiar({ bodega_id: e.target.value })}
+        >
+          <option value="">Todas</option>
+          {bodegas.lista.map((b) => <option key={b.id} value={b.id}>{b.nombre}</option>)}
+        </Campo>
+        <Campo
+          etiqueta="Producto"
+          como="select"
+          value={productoId}
+          onChange={(e) => cambiar({ producto_id: e.target.value })}
+        >
+          <option value="">{productos.cargando ? 'Cargando...' : 'Todos'}</option>
+          {productos.lista.map((p) => (
+            <option key={p.id} value={p.id}>{p.codigo} - {p.nombre}</option>
+          ))}
+        </Campo>
+        <label className="flex items-center gap-2 py-2 text-sm font-medium text-slate-700">
+          <input
+            type="checkbox"
+            checked={bajoMinimo}
+            onChange={(e) => cambiar({ bajo_minimo: e.target.checked ? 'true' : '' })}
+            className="h-4 w-4 accent-indigo-600"
+          />
+          Solo bajo mínimo
+        </label>
+        <Boton variante="secundario" onClick={limpiar} disabled={!hayParametros}>Limpiar filtros</Boton>
+      </div>
+
+      {!error && listaFallida.length > 0 && (
+        <Aviso onReintentar={reintentarListas}>
+          No se pudieron cargar las opciones de los filtros: {listaFallida[0].error.mensaje}
         </Aviso>
       )}
 
@@ -68,7 +130,8 @@ export default function InventoryPage() {
         cargando={cargando}
         error={error}
         onReintentar={reintentar}
-        vacio="No hay existencias para mostrar."
+        claseFila={(e) => (e.bajo_minimo ? 'bg-red-50' : undefined)}
+        vacio="No hay existencias que coincidan con los filtros."
         pie={(
           <Paginacion
             page={page}
@@ -77,8 +140,8 @@ export default function InventoryPage() {
             total={datos?.total ?? null}
             hayMas={datos?.hayMas ?? false}
             cargando={cargando}
-            onPagina={setPage}
-            onTamano={(t) => { setPageSize(t); setPage(1); }}
+            onPagina={(p) => cambiar({ page: p })}
+            onTamano={(t) => cambiar({ page_size: t })}
           />
         )}
       />

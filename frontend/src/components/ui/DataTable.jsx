@@ -3,7 +3,7 @@ import Aviso from './Aviso';
 // columnas: [{ clave, titulo, render?(fila), clase? }]
 export default function DataTable({
   columnas, filas, cargando = false, error = null, onReintentar,
-  vacio = 'No hay registros para mostrar.', claveFila = (fila) => fila.id, pie,
+  vacio = 'No hay registros para mostrar.', claveFila = (fila) => fila.id, claseFila, pie,
 }) {
   let estado = null;
   if (error) estado = <Aviso onReintentar={onReintentar}>{error.mensaje}</Aviso>;
@@ -22,7 +22,7 @@ export default function DataTable({
           </thead>
           <tbody className="divide-y divide-slate-100">
             {!error && filas.map((fila) => (
-              <tr key={claveFila(fila)}>
+              <tr key={claveFila(fila)} className={claseFila?.(fila)}>
                 {columnas.map((c) => (
                   <td key={c.clave} className={`p-3 ${c.clase ?? ''}`}>
                     {c.render ? c.render(fila) : fila[c.clave]}
