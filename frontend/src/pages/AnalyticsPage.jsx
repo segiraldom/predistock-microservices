@@ -1,130 +1,105 @@
-import { useState, useEffect } from 'react';
-import { Play, TrendingUp, Layers, PackageCheck, AlertCircle, CheckCircle2, XCircle, Clock, Database } from 'lucide-react';
-import gatewayClient from '../api/gatewayClient';
-import { useReferencia } from '../hooks/useReferencia';
+import { useCallback, useState } from 'react';
+import { Play, TrendingUp, Layers } from 'lucide-react';
+import { consultarAnalitica, entrenarModelos } from '../api/analitica';
+import { leerError } from '../api/errors';
+import ResultadoEntrenamiento from '../components/analitica/ResultadoEntrenamiento';
+import TablaSugerencias from '../components/analitica/TablaSugerencias';
 import Aviso from '../components/ui/Aviso';
+import Boton from '../components/ui/Boton';
+import DataTable from '../components/ui/DataTable';
+import Insignia from '../components/ui/Insignia';
+import { useConsulta } from '../hooks/useConsulta';
+import { useNombres } from '../hooks/useNombres';
+import { formatoCantidad, formatoFecha } from '../utils/formato';
+
+const CLAVE_RESULTADO = 'predistock_resultado_entrenamiento';
+const TONOS_ROTACION = { Alta: 'verde', Media: 'ambar', Baja: 'gris' };
+const VACIO = [];
+
+const resultadoGuardado = () => {
+  const guardado = sessionStorage.getItem(CLAVE_RESULTADO);
+  return guardado ? JSON.parse(guardado) : null;
+};
 
 export default function AnalyticsPage() {
-  const [warehouseId, setWarehouseId] = useState(1);
-  const [segmentation, setSegmentation] = useState([]);
-  const [predictions, setPredictions] = useState([]);
-  const [suggestions, setSuggestions] = useState([]);
-  const bodegas = useReferencia('bodegas');
-  const productos = useReferencia('productos');
+  const [bodegaId, setBodegaId] = useState(1);
+  const nombres = useNombres();
+  const { bodegas } = nombres;
+  const consulta = useCallback(() => consultarAnalitica(bodegaId), [bodegaId]);
+  const { datos, cargando, error, recargar } = useConsulta(consulta);
 
-  const [trainResult, setTrainResult] = useState(() => {
-    const saved = sessionStorage.getItem('predistock_train_result');
-    return saved ? JSON.parse(saved) : null;
-  });
-  const [training, setTraining] = useState(false);
-  const [loadingData, setLoadingData] = useState(false);
-  const [error, setError] = useState('');
+  const [resultado, setResultado] = useState(resultadoGuardado);
+  const [entrenando, setEntrenando] = useState(false);
+  const [errorEntrenamiento, setErrorEntrenamiento] = useState('');
 
-  const getProductName = (productId) => productos.porId.get(productId)?.nombre || `Producto #${productId}`;
+  const guardarResultado = (nuevo) => {
+    const conHora = {
+      ...nuevo,
+      hora: new Date().toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+    };
+    setResultado(conHora);
+    sessionStorage.setItem(CLAVE_RESULTADO, JSON.stringify(conHora));
+  };
 
-  const fetchAnalyticsData = async () => {
-    setLoadingData(true);
-    setError('');
+  const entrenar = async () => {
+    setEntrenando(true);
+    setErrorEntrenamiento('');
     try {
-      const [segRes, predRes, sugRes] = await Promise.all([
-        gatewayClient.get(`/analytics/segmentation?warehouse_id=${warehouseId}`),
-        gatewayClient.get(`/analytics/predictions?warehouse_id=${warehouseId}`),
-        gatewayClient.get(`/analytics/suggestions?warehouse_id=${warehouseId}`),
-      ]);
-
-      setSegmentation(Array.isArray(segRes.data) ? segRes.data : []);
-      setPredictions(Array.isArray(predRes.data) ? predRes.data : []);
-      setSuggestions(Array.isArray(sugRes.data) ? sugRes.data : []);
+      const data = await entrenarModelos();
+      guardarResultado({
+        aprobado: true,
+        r2: data.metrics?.random_forest?.r2_score,
+        silhouette: data.metrics?.kmeans?.silhouette_score,
+        version: data.version ?? 'N/A',
+        registros: data.records_processed ?? 0,
+      });
+      recargar();
     } catch (err) {
-      setError(err.friendlyMessage || 'Error al consultar el pipeline de analítica.');
+      const { status, mensaje } = leerError(err, 'Error ejecutando el entrenamiento de modelos.');
+      // 422: el modelo no superó el umbral de calidad.
+      if (status === 422) guardarResultado({ aprobado: false, motivo: mensaje });
+      else setErrorEntrenamiento(mensaje);
     } finally {
-      setLoadingData(false);
+      setEntrenando(false);
     }
   };
 
-  useEffect(() => {
-    fetchAnalyticsData();
-  }, [warehouseId]);
+  // Al cambiar de bodega no se muestran los datos de la anterior.
+  const delActual = (lista) => (lista ?? VACIO).filter((r) => r.warehouse_id === bodegaId);
 
-  const handleTrainPipeline = async () => {
-    setTraining(true);
-    setError('');
-    try {
-      const { data } = await gatewayClient.post('/analytics/train');
-      const r2 = Number(data.metrics?.random_forest?.r2_score ?? 0);
-      const silhouette = Number(data.metrics?.kmeans?.silhouette_score ?? 0);
-
-      const resultPayload = {
-        r2,
-        silhouette,
-        approved: r2 >= 0.70,
-        version: data.version || 'N/A',
-        recordsProcessed: data.records_processed ?? 0,
-        trainedAt: new Date().toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-      };
-
-      setTrainResult(resultPayload);
-      sessionStorage.setItem('predistock_train_result', JSON.stringify(resultPayload));
-      await fetchAnalyticsData();
-    } catch (err) {
-      const rejectedMetrics = err.response?.data?.metrics;
-      if (rejectedMetrics) {
-        const r2 = Number(rejectedMetrics.random_forest?.r2_score ?? 0);
-        const silhouette = Number(rejectedMetrics.kmeans?.silhouette_score ?? 0);
-        const resultPayload = {
-          r2,
-          silhouette,
-          approved: false,
-          version: err.response?.data?.version || 'Rechazado',
-          recordsProcessed: err.response?.data?.records_processed ?? 0,
-          trainedAt: new Date().toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-        };
-        setTrainResult(resultPayload);
-        sessionStorage.setItem('predistock_train_result', JSON.stringify(resultPayload));
-      } else {
-        setError(err.response?.data?.detail || err.response?.data?.error || err.friendlyMessage || 'Error ejecutando el entrenamiento de modelos.');
-      }
-    } finally {
-      setTraining(false);
-    }
+  const producto = {
+    clave: 'producto',
+    titulo: 'Producto',
+    clase: 'font-medium',
+    render: (r) => nombres.producto(r.product_id),
   };
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4 bg-white p-5 rounded-lg shadow-sm border border-slate-200">
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
         <div>
           <h1 className="text-2xl font-bold text-slate-800">Analítica Predictiva y Minería (ML)</h1>
           <p className="text-sm text-slate-500">Segmentación K-Means, Pronóstico Random Forest y Optimización de Stock</p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <select
-            value={warehouseId}
-            onChange={(e) => setWarehouseId(Number(e.target.value))}
-            className="border border-slate-300 rounded-md px-3 py-2 text-sm bg-slate-50"
+            aria-label="Bodega"
+            value={bodegaId}
+            onChange={(e) => setBodegaId(Number(e.target.value))}
+            className="rounded-md border border-slate-300 bg-slate-50 px-3 py-2 text-sm"
           >
-            {bodegas.lista.length === 0 && <option value={warehouseId}>Bodega #{warehouseId}</option>}
-            {bodegas.lista.map((b) => (
-              <option key={b.id} value={b.id}>{b.nombre} (ID: {b.id})</option>
-            ))}
+            {bodegas.lista.length === 0 && <option value={bodegaId}>Bodega #{bodegaId}</option>}
+            {bodegas.lista.map((b) => <option key={b.id} value={b.id}>{b.nombre}</option>)}
           </select>
-
-          <button
-            onClick={handleTrainPipeline}
-            disabled={training}
-            className="flex items-center gap-2 bg-indigo-600 text-white px-4 py-2 rounded-md text-sm font-medium hover:bg-indigo-700 disabled:opacity-50 cursor-pointer"
-          >
+          <Boton onClick={entrenar} disabled={entrenando}>
             <Play className="w-4 h-4" />
-            {training ? 'Entrenando...' : 'Ejecutar Pipeline ML'}
-          </button>
+            {entrenando ? 'Entrenando...' : 'Ejecutar Pipeline ML'}
+          </Boton>
         </div>
       </div>
 
-      {error && (
-        <div className="p-4 bg-red-50 border border-red-200 text-red-700 rounded-md flex items-center gap-2 text-sm">
-          <AlertCircle className="w-4 h-4 shrink-0" /> {error}
-        </div>
-      )}
+      {errorEntrenamiento && <Aviso onCerrar={() => setErrorEntrenamiento('')}>{errorEntrenamiento}</Aviso>}
 
       {bodegas.error && (
         <Aviso onReintentar={bodegas.recargar}>
@@ -132,159 +107,74 @@ export default function AnalyticsPage() {
         </Aviso>
       )}
 
-      {trainResult && (
-        <div className={`border p-4 rounded-lg flex flex-wrap items-center justify-between gap-4 ${
-          trainResult.approved
-            ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-            : 'bg-red-50 border-red-200 text-red-900'
-        }`}>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-            <div>
-              <span className="text-xs font-semibold uppercase opacity-75">Random Forest (RNFM_03)</span>
-              <div className="flex items-center gap-2 mt-0.5">
-                <p className="text-lg font-bold">R² Score: {trainResult.r2.toFixed(4)}</p>
-                {trainResult.approved ? (
-                  <span className="inline-flex items-center gap-1 text-xs bg-emerald-200 text-emerald-900 px-2 py-0.5 rounded font-medium">
-                    <CheckCircle2 className="w-3.5 h-3.5" /> {'Aprobado (≥ 0.70)'}
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1 text-xs bg-red-200 text-red-900 px-2 py-0.5 rounded font-medium">
-                    <XCircle className="w-3.5 h-3.5" /> {'Rechazado (< 0.70) - Modelo previo conservado'}
-                  </span>
-                )}
+      {resultado && <ResultadoEntrenamiento resultado={resultado} />}
+
+      {error ? (
+        <Aviso onReintentar={recargar}>{error.mensaje}</Aviso>
+      ) : (
+        <>
+          <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+            <section className="space-y-3">
+              <h2 className="flex items-center gap-2 font-semibold text-slate-800">
+                <Layers className="w-5 h-5 text-indigo-600" /> Rotación K-Means (RFM_05)
+              </h2>
+              <div className="max-h-96 overflow-y-auto">
+                <DataTable
+                  filas={delActual(datos?.segmentacion)}
+                  cargando={cargando}
+                  vacio="No hay segmentación para esta bodega."
+                  columnas={[
+                    producto,
+                    { clave: 'cluster_group', titulo: 'Cluster' },
+                    {
+                      clave: 'rotation_type',
+                      titulo: 'Rotación',
+                      render: (r) => (
+                        <Insignia tono={TONOS_ROTACION[r.rotation_type]}>{r.rotation_type}</Insignia>
+                      ),
+                    },
+                  ]}
+                />
               </div>
-            </div>
+            </section>
 
-            <div>
-              <span className="text-xs font-semibold uppercase opacity-75">Clustering K-Means (RFM_05)</span>
-              <p className="text-lg font-bold mt-0.5">Silhouette Score: {trainResult.silhouette.toFixed(4)}</p>
-            </div>
+            <section className="space-y-3">
+              <h2 className="flex items-center gap-2 font-semibold text-slate-800">
+                <TrendingUp className="w-5 h-5 text-emerald-600" /> Demanda Estimada (RFM_06)
+              </h2>
+              <div className="max-h-96 overflow-y-auto">
+                <DataTable
+                  filas={delActual(datos?.predicciones)}
+                  cargando={cargando}
+                  vacio="No hay predicciones para esta bodega."
+                  columnas={[
+                    producto,
+                    {
+                      clave: 'predicted_demand',
+                      titulo: 'Demanda 30d',
+                      clase: 'font-bold text-emerald-700',
+                      render: (r) => `${formatoCantidad(Math.round(r.predicted_demand))} uds`,
+                    },
+                    {
+                      clave: 'target_period',
+                      titulo: 'Periodo',
+                      clase: 'text-slate-500',
+                      render: (r) => formatoFecha(r.target_period),
+                    },
+                  ]}
+                />
+              </div>
+            </section>
           </div>
 
-          <div className="flex flex-col sm:items-end gap-1 text-xs opacity-80 font-medium">
-            <div className="flex items-center gap-1.5">
-              <Database className="w-3.5 h-3.5" />
-              <span>{trainResult.recordsProcessed} registros procesados · Modelo {trainResult.version}</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <Clock className="w-3.5 h-3.5" />
-              <span>Última ejecución: {trainResult.trainedAt}</span>
-            </div>
-          </div>
-        </div>
+          <TablaSugerencias
+            key={bodegaId}
+            bodegaId={bodegaId}
+            sugerencias={delActual(datos?.sugerencias)}
+            cargando={cargando}
+          />
+        </>
       )}
-
-      <div className={`grid grid-cols-1 lg:grid-cols-3 gap-6 transition-opacity ${loadingData ? 'opacity-50' : 'opacity-100'}`}>
-        <div className="bg-white p-5 rounded-lg shadow-sm border border-slate-200">
-          <div className="flex items-center justify-between mb-4">
-            <div className="flex items-center gap-2">
-              <Layers className="w-5 h-5 text-indigo-600" />
-              <h2 className="font-semibold text-slate-800">Rotación K-Means (RFM_05)</h2>
-            </div>
-            <span className="text-xs font-medium text-slate-400">Bodega #{warehouseId}</span>
-          </div>
-          <div className="overflow-x-auto max-h-96">
-            <table className="w-full text-sm text-left">
-              <thead className="bg-slate-50 text-slate-600">
-                <tr>
-                  <th className="p-2">Producto</th>
-                  <th className="p-2">Cluster</th>
-                  <th className="p-2">Rotación</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {segmentation.map((item) => (
-                  <tr key={item.id}>
-                    <td className="p-2">
-                      <div className="font-medium text-slate-800">{getProductName(item.product_id)}</div>
-                      <div className="text-[11px] text-slate-400">ID #{item.product_id}</div>
-                    </td>
-                    <td className="p-2">{item.cluster_group}</td>
-                    <td className="p-2">
-                      <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${
-                        item.rotation_type === 'Alta' ? 'bg-green-100 text-green-800' :
-                        item.rotation_type === 'Media' ? 'bg-blue-100 text-blue-800' :
-                        'bg-slate-100 text-slate-700'
-                      }`}>
-                        {item.rotation_type}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        <div className="bg-white p-5 rounded-lg shadow-sm border border-slate-200">
-          <div className="flex items-center justify-between mb-4">
-            <div className="flex items-center gap-2">
-              <TrendingUp className="w-5 h-5 text-emerald-600" />
-              <h2 className="font-semibold text-slate-800">Demanda Estimada (RFM_06)</h2>
-            </div>
-            <span className="text-xs font-medium text-slate-400">Bodega #{warehouseId}</span>
-          </div>
-          <div className="overflow-x-auto max-h-96">
-            <table className="w-full text-sm text-left">
-              <thead className="bg-slate-50 text-slate-600">
-                <tr>
-                  <th className="p-2">Producto</th>
-                  <th className="p-2">Demanda 30d</th>
-                  <th className="p-2">Modelo</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {predictions.map((pred) => (
-                  <tr key={pred.id}>
-                    <td className="p-2">
-                      <div className="font-medium text-slate-800">{getProductName(pred.product_id)}</div>
-                      <div className="text-[11px] text-slate-400">ID #{pred.product_id}</div>
-                    </td>
-                    <td className="p-2 font-bold text-emerald-700">{Math.round(pred.predicted_demand)} uds</td>
-                    <td className="p-2 text-xs text-slate-400">
-                      {pred.model_version || (pred.model_id ? `v${pred.model_id}` : 'RF-v1')}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        <div className="bg-white p-5 rounded-lg shadow-sm border border-slate-200">
-          <div className="flex items-center justify-between mb-4">
-            <div className="flex items-center gap-2">
-              <PackageCheck className="w-5 h-5 text-amber-600" />
-              <h2 className="font-semibold text-slate-800">Stock Sugerido (RFM_07)</h2>
-            </div>
-            <span className="text-xs font-medium text-slate-400">Bodega #{warehouseId}</span>
-          </div>
-          <div className="overflow-x-auto max-h-96">
-            <table className="w-full text-sm text-left">
-              <thead className="bg-slate-50 text-slate-600">
-                <tr>
-                  <th className="p-2">Producto</th>
-                  <th className="p-2">Óptimo Sugerido</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {suggestions.map((sug) => {
-                  const qty = sug.suggested_stock ?? sug.optimal_stock ?? sug.recommended_stock ?? sug.suggested_quantity ?? 0;
-                  return (
-                    <tr key={sug.id}>
-                      <td className="p-2">
-                        <div className="font-medium text-slate-800">{getProductName(sug.product_id)}</div>
-                        <div className="text-[11px] text-slate-400">ID #{sug.product_id}</div>
-                      </td>
-                      <td className="p-2 font-bold text-amber-700">{Math.round(qty)} uds</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </div>
     </div>
   );
 }

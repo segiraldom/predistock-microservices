@@ -6,6 +6,9 @@ const cantidad = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 3 });
 export const formatoMoneda = (valor) => (valor === null || valor === undefined ? '—' : moneda.format(valor));
 export const formatoCantidad = (valor) => (valor === null || valor === undefined ? '—' : cantidad.format(valor));
 
+const porcentaje = new Intl.NumberFormat('es-CO', { style: 'percent', maximumFractionDigits: 1 });
+export const formatoPorcentaje = (fraccion) => porcentaje.format(fraccion);
+
 const fechaHora = new Intl.DateTimeFormat('es-CO', { dateStyle: 'short', timeStyle: 'short' });
 export const formatoFechaHora = (iso) => (iso ? fechaHora.format(new Date(iso)) : '—');
 

@@ -8,6 +8,7 @@ const PESTANAS = [
   { ruta: '/existencias/devoluciones', texto: 'Devoluciones' },
   { ruta: '/existencias/lotes', texto: 'Lotes' },
   { ruta: '/existencias/bodegas', texto: 'Bodegas' },
+  { ruta: '/existencias/reportes', texto: 'Reportes' },
 ];
 
 export default function SeccionExistencias() {

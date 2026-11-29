@@ -15,6 +15,7 @@ import OrdenesPage from './pages/existencias/OrdenesPage';
 import DevolucionesPage from './pages/existencias/DevolucionesPage';
 import LotesPage from './pages/existencias/LotesPage';
 import BodegasPage from './pages/existencias/BodegasPage';
+import ReportesPage from './pages/existencias/ReportesPage';
 import SeccionCatalogo from './pages/catalogo/SeccionCatalogo';
 import CategoriasPage from './pages/catalogo/CategoriasPage';
 import ProveedoresPage from './pages/catalogo/ProveedoresPage';
@@ -44,6 +45,7 @@ function DashboardShell() {
             <Route path="devoluciones" element={<DevolucionesPage />} />
             <Route path="lotes" element={<LotesPage />} />
             <Route path="bodegas" element={<BodegasPage />} />
+            <Route path="reportes" element={<ReportesPage />} />
           </Route>
           <Route path="/usuarios" element={<UsersPage />} />
           <Route path="*" element={<Navigate to={hasRole('OPERADOR_BODEGA') ? '/existencias' : '/analytics'} replace />} />
