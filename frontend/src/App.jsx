@@ -3,6 +3,7 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import AvisosProvider from './context/AvisosProvider';
 import ReferenciasProvider from './context/ReferenciasProvider';
 import Layout from './components/Layout';
+import RutaPorRol from './components/RutaPorRol';
 import Login from './pages/Login';
 import AnalyticsPage from './pages/AnalyticsPage';
 import UsersPage from './pages/UsersPage';
@@ -30,7 +31,9 @@ function DashboardShell() {
     <ReferenciasProvider>
       <Layout>
         <Routes>
-          <Route path="/analytics" element={<AnalyticsPage />} />
+          <Route element={<RutaPorRol roles={['ADMIN', 'ANALISTA']} />}>
+            <Route path="/analytics" element={<AnalyticsPage />} />
+          </Route>
           <Route path="/catalogo" element={<SeccionCatalogo />}>
             <Route index element={<CatalogPage />} />
             <Route path="categorias" element={<CategoriasPage />} />
@@ -47,7 +50,9 @@ function DashboardShell() {
             <Route path="bodegas" element={<BodegasPage />} />
             <Route path="reportes" element={<ReportesPage />} />
           </Route>
-          <Route path="/usuarios" element={<UsersPage />} />
+          <Route element={<RutaPorRol roles={['ADMIN']} />}>
+            <Route path="/usuarios" element={<UsersPage />} />
+          </Route>
           <Route path="*" element={<Navigate to={hasRole('OPERADOR_BODEGA') ? '/existencias' : '/analytics'} replace />} />
         </Routes>
       </Layout>

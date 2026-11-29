@@ -4,8 +4,8 @@ import { Lock, Mail, AlertCircle, Boxes } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
 export default function Login() {
-  const [email, setEmail] = useState('admin@predistock.com');
-  const [password, setPassword] = useState('Admin2026*');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const { login } = useAuth();
