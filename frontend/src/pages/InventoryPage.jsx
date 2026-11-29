@@ -1,34 +1,52 @@
-import { useState, useEffect } from 'react';
-import gatewayClient from '../api/gatewayClient';
+import { useCallback, useState } from 'react';
+import { listarStock } from '../api/existencias';
 import ServiceStatusCard from '../components/ServiceStatusCard';
+import Aviso from '../components/ui/Aviso';
+import DataTable from '../components/ui/DataTable';
+import Paginacion from '../components/ui/Paginacion';
 import { useAuth } from '../context/AuthContext';
+import { useConsulta } from '../hooks/useConsulta';
+import { useReferencia } from '../hooks/useReferencia';
 
 export default function InventoryPage() {
   const { hasRole } = useAuth();
-  const [stock, setStock] = useState([]);
-  const [offline, setOffline] = useState(false);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
 
-  const loadStock = async () => {
-    setOffline(false);
-    try {
-      const { data } = await gatewayClient.get('/existencias/stock');
-      setStock(Array.isArray(data) ? data : data.results || []);
-    } catch (err) {
-      if (err.isServiceOffline) setOffline(true);
-    }
+  const consulta = useCallback(() => listarStock({ page, page_size: pageSize }), [page, pageSize]);
+  const { datos, cargando, error, recargar } = useConsulta(consulta);
+  const bodegas = useReferencia('bodegas');
+  const stock = datos?.items ?? [];
+
+  // Reintenta la tabla y, si también falló, la lista de apoyo.
+  const reintentar = () => {
+    recargar();
+    if (bodegas.error) bodegas.recargar();
   };
 
-  useEffect(() => {
-    loadStock();
-  }, []);
-
-  if (offline) {
-    return <ServiceStatusCard serviceName="ms-existencias (Django)" port="8002" onRetry={loadStock} />;
+  if (error?.fueraDeServicio) {
+    return <ServiceStatusCard serviceName="ms-existencias (Django)" port="8002" onRetry={reintentar} />;
   }
+
+  const columnas = [
+    {
+      clave: 'bodega_id',
+      titulo: 'Bodega',
+      render: (e) => bodegas.porId.get(e.bodega_id)?.nombre ?? `Bodega #${e.bodega_id}`,
+    },
+    {
+      clave: 'producto_id',
+      titulo: 'Producto',
+      // producto_nombre llega vacío cuando existencias no alcanza a catálogo
+      render: (e) => e.producto_nombre ?? `Producto #${e.producto_id}`,
+    },
+    { clave: 'cantidad', titulo: 'Cantidad Disponible', clase: 'font-bold' },
+    { clave: 'stock_minimo', titulo: 'Stock Mínimo', clase: 'text-slate-500' },
+  ];
 
   return (
     <div className="space-y-4">
-      <div className="flex justify-between items-center">
+      <div className="flex flex-wrap justify-between items-center gap-3">
         <h1 className="text-2xl font-bold text-slate-800">Control de Existencias por Bodega</h1>
         {hasRole('ADMIN', 'OPERADOR_BODEGA') && (
           <div className="flex gap-2">
@@ -38,28 +56,32 @@ export default function InventoryPage() {
         )}
       </div>
 
-      <div className="bg-white rounded-lg border border-slate-200 shadow-sm overflow-hidden">
-        <table className="w-full text-sm text-left">
-          <thead className="bg-slate-50 text-slate-600">
-            <tr>
-              <th className="p-3">Bodega</th>
-              <th className="p-3">Producto ID</th>
-              <th className="p-3">Cantidad Disponible</th>
-              <th className="p-3">Stock Mínimo</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {stock.map((item) => (
-              <tr key={item.id}>
-                <td className="p-3">Bodega #{item.bodega_id}</td>
-                <td className="p-3">#{item.producto_id}</td>
-                <td className="p-3 font-bold">{item.cantidad}</td>
-                <td className="p-3 text-slate-500">{item.stock_minimo}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      {!error && bodegas.error && (
+        <Aviso onReintentar={bodegas.recargar}>
+          No se pudo cargar la lista de bodegas: {bodegas.error.mensaje}
+        </Aviso>
+      )}
+
+      <DataTable
+        columnas={columnas}
+        filas={stock}
+        cargando={cargando}
+        error={error}
+        onReintentar={reintentar}
+        vacio="No hay existencias para mostrar."
+        pie={(
+          <Paginacion
+            page={page}
+            pageSize={pageSize}
+            cantidad={stock.length}
+            total={datos?.total ?? null}
+            hayMas={datos?.hayMas ?? false}
+            cargando={cargando}
+            onPagina={setPage}
+            onTamano={(t) => { setPageSize(t); setPage(1); }}
+          />
+        )}
+      />
     </div>
   );
 }

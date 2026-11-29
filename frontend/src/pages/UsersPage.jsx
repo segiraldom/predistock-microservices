@@ -1,19 +1,30 @@
 import { useState, useEffect } from 'react';
 import { UserPlus, AlertCircle, CheckCircle2 } from 'lucide-react';
 import gatewayClient from '../api/gatewayClient';
+import Aviso from '../components/ui/Aviso';
+import ConfirmDialog from '../components/ui/ConfirmDialog';
+import { useReferencia } from '../hooks/useReferencia';
 
-const BODEGAS = [
-  { id: '', label: 'Global (Todas las bodegas)' },
-  { id: '1', label: '1 - Bodega Central' },
-  { id: '2', label: '2 - Bodega Norte' },
-  { id: '3', label: '3 - Bodega Sur' },
-];
+const OPCION_GLOBAL = { id: '', label: 'Global (Todas las bodegas)' };
 
 export default function UsersPage() {
   const [users, setUsers] = useState([]);
   const [roles, setRoles] = useState([]);
   const [loading, setLoading] = useState(false);
   const [feedback, setFeedback] = useState({ type: '', text: '' });
+  const [porCambiar, setPorCambiar] = useState(null); // usuario pendiente de activar o desactivar
+  const bodegas = useReferencia('bodegas');
+
+  const opcionesBodega = [
+    OPCION_GLOBAL,
+    ...bodegas.lista.map((b) => ({ id: String(b.id), label: `${b.id} - ${b.nombre}` })),
+  ];
+  // Conserva visible la bodega asignada aunque esté inactiva o la lista no haya cargado.
+  const opcionesPara = (bodegaId) => {
+    const id = String(bodegaId ?? '');
+    if (opcionesBodega.some((o) => o.id === id)) return opcionesBodega;
+    return [...opcionesBodega, { id, label: `Bodega #${id}` }];
+  };
 
   const [form, setForm] = useState({
     nombre: '',
@@ -89,19 +100,13 @@ export default function UsersPage() {
     }
   };
 
+  // Los errores los muestra ConfirmDialog.
   const handleToggleActive = async (user) => {
     setFeedback({ type: '', text: '' });
-    try {
-      await gatewayClient.put(`/usuarios/usuarios/${user.id}`, {
-        activo: !user.activo,
-      });
-      await fetchUsersAndRoles();
-    } catch (err) {
-      setFeedback({
-        type: 'error',
-        text: err.response?.data?.error || 'Error al cambiar el estado del usuario.',
-      });
-    }
+    await gatewayClient.put(`/usuarios/usuarios/${user.id}`, {
+      activo: !user.activo,
+    });
+    await fetchUsersAndRoles();
   };
 
   return (
@@ -164,7 +169,7 @@ export default function UsersPage() {
             onChange={(e) => setForm({ ...form, bodega_id: e.target.value })}
             className="border border-slate-300 rounded-md px-3 py-2 text-sm bg-white"
           >
-            {BODEGAS.map((b) => (
+            {opcionesPara(form.bodega_id).map((b) => (
               <option key={b.id} value={b.id}>{b.label}</option>
             ))}
           </select>
@@ -189,6 +194,12 @@ export default function UsersPage() {
           </div>
         )}
       </div>
+
+      {bodegas.error && (
+        <Aviso onReintentar={bodegas.recargar}>
+          No se pudo cargar la lista de bodegas: {bodegas.error.mensaje}
+        </Aviso>
+      )}
 
       <div className={`bg-white rounded-lg shadow-sm border border-slate-200 overflow-x-auto ${loading ? 'opacity-60' : ''}`}>
         <table className="w-full text-sm text-left">
@@ -219,7 +230,7 @@ export default function UsersPage() {
                     onChange={(e) => handleUpdateWarehouse(u.id, e.target.value)}
                     className="border border-slate-200 rounded px-2 py-1 text-xs bg-slate-50 text-slate-700 hover:border-slate-300 cursor-pointer"
                   >
-                    {BODEGAS.map((b) => (
+                    {opcionesPara(u.bodega_id).map((b) => (
                       <option key={b.id} value={b.id}>{b.label}</option>
                     ))}
                   </select>
@@ -227,7 +238,7 @@ export default function UsersPage() {
                 <td className="p-3.5">
                   <button
                     type="button"
-                    onClick={() => handleToggleActive(u)}
+                    onClick={() => setPorCambiar(u)}
                     className={`text-xs font-medium px-2 py-0.5 rounded cursor-pointer ${
                       u.activo ? 'text-emerald-700 bg-emerald-50' : 'text-slate-500 bg-slate-100'
                     }`}
@@ -240,6 +251,17 @@ export default function UsersPage() {
           </tbody>
         </table>
       </div>
+
+      {porCambiar && (
+        <ConfirmDialog
+          titulo={porCambiar.activo ? 'Desactivar usuario' : 'Activar usuario'}
+          mensaje={`¿${porCambiar.activo ? 'Desactivar' : 'Activar'} la cuenta de ${porCambiar.nombre} ${porCambiar.apellido} (${porCambiar.email})?`}
+          textoConfirmar={porCambiar.activo ? 'Desactivar' : 'Activar'}
+          peligro={porCambiar.activo}
+          onConfirmar={() => handleToggleActive(porCambiar)}
+          onCerrar={() => setPorCambiar(null)}
+        />
+      )}
     </div>
   );
 }

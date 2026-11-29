@@ -1,26 +1,16 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect } from 'react';
 import { Play, TrendingUp, Layers, PackageCheck, AlertCircle, CheckCircle2, XCircle, Clock, Database } from 'lucide-react';
 import gatewayClient from '../api/gatewayClient';
-
-const FALLBACK_PRODUCTS = {
-  1: 'Arroz Blanco Premium 5kg',
-  2: 'Aceite Vegetal 1L',
-  3: 'Leche Entera UHT x6',
-  4: 'Café Molido Tradicional 500g',
-  5: 'Azúcar Refinada 2kg',
-  6: 'Pasta Espagueti 500g',
-  7: 'Atún en Aceite 170g',
-  8: 'Frijol Bola Roja 1kg',
-  9: 'Harina de Maíz 1kg',
-  10: 'Sal Yodada 1kg',
-};
+import { useReferencia } from '../hooks/useReferencia';
+import Aviso from '../components/ui/Aviso';
 
 export default function AnalyticsPage() {
   const [warehouseId, setWarehouseId] = useState(1);
   const [segmentation, setSegmentation] = useState([]);
   const [predictions, setPredictions] = useState([]);
   const [suggestions, setSuggestions] = useState([]);
-  const [catalogProducts, setCatalogProducts] = useState([]);
+  const bodegas = useReferencia('bodegas');
+  const productos = useReferencia('productos');
 
   const [trainResult, setTrainResult] = useState(() => {
     const saved = sessionStorage.getItem('predistock_train_result');
@@ -30,26 +20,7 @@ export default function AnalyticsPage() {
   const [loadingData, setLoadingData] = useState(false);
   const [error, setError] = useState('');
 
-  const productNamesMap = useMemo(() => {
-    const map = { ...FALLBACK_PRODUCTS };
-    catalogProducts.forEach((p) => {
-      if (p.id && (p.nombre || p.name)) {
-        map[p.id] = p.nombre || p.name;
-      }
-    });
-    return map;
-  }, [catalogProducts]);
-
-  const getProductName = (productId) => productNamesMap[productId] || `Producto #${productId}`;
-
-  useEffect(() => {
-    gatewayClient.get('/catalogo/productos')
-      .then((res) => {
-        const items = Array.isArray(res.data) ? res.data : (res.data?.results || []);
-        setCatalogProducts(items);
-      })
-      .catch(() => setCatalogProducts([]));
-  }, []);
+  const getProductName = (productId) => productos.porId.get(productId)?.nombre || `Producto #${productId}`;
 
   const fetchAnalyticsData = async () => {
     setLoadingData(true);
@@ -132,9 +103,10 @@ export default function AnalyticsPage() {
             onChange={(e) => setWarehouseId(Number(e.target.value))}
             className="border border-slate-300 rounded-md px-3 py-2 text-sm bg-slate-50"
           >
-            <option value={1}>Bodega Central (ID: 1)</option>
-            <option value={2}>Bodega Norte (ID: 2)</option>
-            <option value={3}>Bodega Sur (ID: 3)</option>
+            {bodegas.lista.length === 0 && <option value={warehouseId}>Bodega #{warehouseId}</option>}
+            {bodegas.lista.map((b) => (
+              <option key={b.id} value={b.id}>{b.nombre} (ID: {b.id})</option>
+            ))}
           </select>
 
           <button
@@ -152,6 +124,12 @@ export default function AnalyticsPage() {
         <div className="p-4 bg-red-50 border border-red-200 text-red-700 rounded-md flex items-center gap-2 text-sm">
           <AlertCircle className="w-4 h-4 shrink-0" /> {error}
         </div>
+      )}
+
+      {bodegas.error && (
+        <Aviso onReintentar={bodegas.recargar}>
+          No se pudo cargar la lista de bodegas: {bodegas.error.mensaje}
+        </Aviso>
       )}
 
       {trainResult && (

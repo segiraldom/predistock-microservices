@@ -1,34 +1,46 @@
-import { useState, useEffect } from 'react';
-import gatewayClient from '../api/gatewayClient';
+import { useCallback, useState } from 'react';
+import { listarProductos } from '../api/catalogo';
 import ServiceStatusCard from '../components/ServiceStatusCard';
+import Aviso from '../components/ui/Aviso';
+import DataTable from '../components/ui/DataTable';
+import Paginacion from '../components/ui/Paginacion';
 import { useAuth } from '../context/AuthContext';
+import { useConsulta } from '../hooks/useConsulta';
+import { useReferencia } from '../hooks/useReferencia';
 
 export default function CatalogPage() {
   const { hasRole } = useAuth();
-  const [products, setProducts] = useState([]);
-  const [offline, setOffline] = useState(false);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
 
-  const loadProducts = async () => {
-    setOffline(false);
-    try {
-      const { data } = await gatewayClient.get('/catalogo/productos');
-      setProducts(Array.isArray(data) ? data : data.results || []);
-    } catch (err) {
-      if (err.isServiceOffline) setOffline(true);
-    }
+  const consulta = useCallback(() => listarProductos({ page, page_size: pageSize }), [page, pageSize]);
+  const { datos, cargando, error, recargar } = useConsulta(consulta);
+  const categorias = useReferencia('categorias');
+  const productos = datos?.items ?? [];
+
+  // Reintenta la tabla y, si también falló, la lista de apoyo.
+  const reintentar = () => {
+    recargar();
+    if (categorias.error) categorias.recargar();
   };
 
-  useEffect(() => {
-    loadProducts();
-  }, []);
-
-  if (offline) {
-    return <ServiceStatusCard serviceName="ms-catalogo (Django)" port="8001" onRetry={loadProducts} />;
+  if (error?.fueraDeServicio) {
+    return <ServiceStatusCard serviceName="ms-catalogo (Django)" port="8001" onRetry={reintentar} />;
   }
+
+  const columnas = [
+    { clave: 'codigo', titulo: 'Código' },
+    { clave: 'nombre', titulo: 'Producto', clase: 'font-medium' },
+    {
+      clave: 'categoria_id',
+      titulo: 'Categoría',
+      render: (p) => categorias.porId.get(p.categoria_id)?.nombre ?? (categorias.cargando ? '…' : '—'),
+    },
+  ];
 
   return (
     <div className="space-y-4">
-      <div className="flex justify-between items-center">
+      <div className="flex flex-wrap justify-between items-center gap-3">
         <h1 className="text-2xl font-bold text-slate-800">Catálogo de Productos y Proveedores</h1>
         {hasRole('ADMIN') && (
           <button className="bg-indigo-600 text-white px-4 py-2 rounded-md text-sm font-medium cursor-pointer">
@@ -37,28 +49,32 @@ export default function CatalogPage() {
         )}
       </div>
 
-      <div className="bg-white rounded-lg border border-slate-200 shadow-sm overflow-hidden">
-        <table className="w-full text-sm text-left">
-          <thead className="bg-slate-50 text-slate-600">
-            <tr>
-              <th className="p-3">SKU / ID</th>
-              <th className="p-3">Producto</th>
-              <th className="p-3">Categoría</th>
-              <th className="p-3">Proveedor</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {products.map((p) => (
-              <tr key={p.id}>
-                <td className="p-3">{p.sku || p.id}</td>
-                <td className="p-3 font-medium">{p.nombre}</td>
-                <td className="p-3">{p.categoria}</td>
-                <td className="p-3">{p.proveedor}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      {!error && categorias.error && (
+        <Aviso onReintentar={categorias.recargar}>
+          No se pudo cargar la lista de categorías: {categorias.error.mensaje}
+        </Aviso>
+      )}
+
+      <DataTable
+        columnas={columnas}
+        filas={productos}
+        cargando={cargando}
+        error={error}
+        onReintentar={reintentar}
+        vacio="No hay productos para mostrar."
+        pie={(
+          <Paginacion
+            page={page}
+            pageSize={pageSize}
+            cantidad={productos.length}
+            total={datos?.total ?? null}
+            hayMas={datos?.hayMas ?? false}
+            cargando={cargando}
+            onPagina={setPage}
+            onTamano={(t) => { setPageSize(t); setPage(1); }}
+          />
+        )}
+      />
     </div>
   );
 }

@@ -29,13 +29,19 @@ gatewayClient.interceptors.response.use(
       }
     }
 
-    if (status === 503) {
+    // Un 503 con "mensaje" lo emite el propio microservicio (p. ej. catálogo caído visto
+    // desde existencias); sin él, es el gateway que no alcanza al microservicio.
+    const mensaje = error.response?.data?.mensaje;
+
+    if (status === 503 && !mensaje) {
       error.isServiceOffline = true;
-      error.friendlyMessage = 'El microservicio destino aún no está desplegado en el clúster (503).';
+      error.friendlyMessage = 'El microservicio destino no está disponible (503).';
     }
 
     if (status === 403) {
-      error.friendlyMessage = 'Tu rol no tiene permisos para ejecutar esta acción (403).';
+      error.friendlyMessage = typeof mensaje === 'string'
+        ? mensaje
+        : 'Tu rol no tiene permisos para ejecutar esta acción (403).';
     }
 
     return Promise.reject(error);
