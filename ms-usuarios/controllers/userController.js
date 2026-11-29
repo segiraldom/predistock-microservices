@@ -70,17 +70,19 @@ const updateUser = async (req, res) => {
       SET nombre = COALESCE($1, nombre),
           apellido = COALESCE($2, apellido),
           rol_id = COALESCE($3, rol_id),
-          bodega_id = COALESCE($4, bodega_id),
-          activo = COALESCE($5, activo),
+          bodega_id = CASE WHEN $4::boolean THEN $5::integer ELSE bodega_id END,
+          activo = COALESCE($6, activo),
           updated_at = NOW()
-      WHERE id = $6
+      WHERE id = $7
       RETURNING id, nombre, apellido, email, rol_id, bodega_id, activo, updated_at
     `;
     const result = await pool.query(updateQuery, [
       nombre ? nombre.trim() : null,
       apellido ? apellido.trim() : null,
       rol_id ? parseInt(rol_id) : null,
-      bodega_id !== undefined ? (bodega_id ? parseInt(bodega_id) : null) : null,
+      // bodega_id ausente conserva el valor; null lo borra (usuario global).
+      bodega_id !== undefined,
+      bodega_id ? parseInt(bodega_id) : null,
       activo !== undefined ? activo : null,
       id
     ]);

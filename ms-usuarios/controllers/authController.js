@@ -90,6 +90,9 @@ const forgotPassword = async (req, res) => {
     return res.status(400).json({ error: 'Debe ingresar un correo electrónico.' });
   }
 
+  // La respuesta es la misma exista o no el correo, y nunca incluye el token.
+  const respuesta = { message: 'Si el correo está registrado, se enviará el token de restablecimiento.' };
+
   try {
     const userRes = await pool.query(
       'SELECT id FROM usuarios WHERE email = $1 AND activo = true',
@@ -97,7 +100,7 @@ const forgotPassword = async (req, res) => {
     );
 
     if (userRes.rows.length === 0) {
-      return res.json({ message: 'Si el correo está registrado, se enviará el token de restablecimiento.' });
+      return res.json(respuesta);
     }
 
     const userId = userRes.rows[0].id;
@@ -110,10 +113,12 @@ const forgotPassword = async (req, res) => {
       [userId, tokenHash, expiresAt]
     );
 
-    return res.json({
-      message: 'Token de recuperación generado.',
-      reset_token: rawToken
-    });
+    // Aún no hay envío de correo: fuera de producción el token solo queda en el log del servicio.
+    if (process.env.NODE_ENV !== 'production') {
+      console.log(`[Users Service] Token de recuperación del usuario ${userId}: ${rawToken}`);
+    }
+
+    return res.json(respuesta);
   } catch (err) {
     return res.status(500).json({ error: 'Error en recuperación: ' + err.message });
   }

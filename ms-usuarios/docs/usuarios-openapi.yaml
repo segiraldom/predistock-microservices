@@ -96,7 +96,8 @@ paths:
       description: |
         Si el correo existe, genera un token aleatorio, guarda su hash en
         `tokens_recuperacion` con expiración de 30 minutos y envía el enlace por correo.
-        La respuesta es siempre la misma, exista o no el correo.
+        La respuesta es siempre la misma, exista o no el correo, y nunca incluye el token.
+        Mientras no haya envío de correo, fuera de producción el token queda en el log del servicio.
       security: []
       requestBody:
         required: true
