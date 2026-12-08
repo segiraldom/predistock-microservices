@@ -1,0 +1,8 @@
+# Configuración no confidencial de ms-catalogo.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: catalogo-config
+  namespace: predistock
+data:
+  DJANGO_DEBUG: "false"

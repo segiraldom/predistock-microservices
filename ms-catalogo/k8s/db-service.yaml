@@ -1,0 +1,13 @@
+# Nombre DNS "catalogo-db" dentro del clúster, el mismo que usa DATABASE_URL.
+apiVersion: v1
+kind: Service
+metadata:
+  name: catalogo-db
+  namespace: predistock
+spec:
+  type: ClusterIP
+  selector:
+    app: catalogo-db
+  ports:
+    - port: 5432
+      targetPort: 5432

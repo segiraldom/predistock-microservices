@@ -1,0 +1,48 @@
+# Base de datos de ms-catalogo (PostgreSQL). Solo la usa ms-catalogo.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: catalogo-db
+  namespace: predistock
+spec:
+  replicas: 1
+  # Recreate: el Pod viejo se detiene antes de crear el nuevo, para que
+  # dos PostgreSQL nunca escriban a la vez sobre el mismo volumen.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: catalogo-db
+  template:
+    metadata:
+      labels:
+        app: catalogo-db
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:15-alpine
+          ports:
+            - containerPort: 5432
+          env:
+            - name: POSTGRES_DB
+              value: catalogo_db
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: catalogo-secret
+                  key: POSTGRES_USER
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: catalogo-secret
+                  key: POSTGRES_PASSWORD
+            # Subcarpeta dentro del volumen: PostgreSQL exige un directorio vacío
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          volumeMounts:
+            - name: datos
+              mountPath: /var/lib/postgresql/data
+      volumes:
+        - name: datos
+          persistentVolumeClaim:
+            claimName: catalogo-db-pvc

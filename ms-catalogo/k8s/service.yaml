@@ -1,0 +1,15 @@
+# ClusterIP: ms-catalogo confía en las cabeceras del gateway, así que no se publica fuera del clúster.
+apiVersion: v1
+kind: Service
+metadata:
+  name: ms-catalogo
+  namespace: predistock
+spec:
+  type: ClusterIP
+  selector:
+    app: ms-catalogo
+  ports:
+    - name: http
+      port: 8001
+      targetPort: 8001
+      protocol: TCP
