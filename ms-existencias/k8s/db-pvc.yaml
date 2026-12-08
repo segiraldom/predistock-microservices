@@ -1,0 +1,12 @@
+# Volumen persistente de la base de existencias: los datos sobreviven si el Pod se reemplaza.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: existencias-db-pvc
+  namespace: predistock
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi

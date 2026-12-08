@@ -1,0 +1,48 @@
+# Base de datos de ms-existencias (PostgreSQL). Solo la usa ms-existencias.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: existencias-db
+  namespace: predistock
+spec:
+  replicas: 1
+  # Recreate: el Pod viejo se detiene antes de crear el nuevo, para que
+  # dos PostgreSQL nunca escriban a la vez sobre el mismo volumen.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: existencias-db
+  template:
+    metadata:
+      labels:
+        app: existencias-db
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:15-alpine
+          ports:
+            - containerPort: 5432
+          env:
+            - name: POSTGRES_DB
+              value: existencias_db
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: existencias-secret
+                  key: POSTGRES_USER
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: existencias-secret
+                  key: POSTGRES_PASSWORD
+            # Subcarpeta dentro del volumen: PostgreSQL exige un directorio vacío
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          volumeMounts:
+            - name: datos
+              mountPath: /var/lib/postgresql/data
+      volumes:
+        - name: datos
+          persistentVolumeClaim:
+            claimName: existencias-db-pvc

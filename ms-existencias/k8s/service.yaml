@@ -1,0 +1,15 @@
+# ClusterIP: ms-existencias confía en las cabeceras del gateway, así que no se publica fuera del clúster.
+apiVersion: v1
+kind: Service
+metadata:
+  name: ms-existencias
+  namespace: predistock
+spec:
+  type: ClusterIP
+  selector:
+    app: ms-existencias
+  ports:
+    - name: http
+      port: 8002
+      targetPort: 8002
+      protocol: TCP

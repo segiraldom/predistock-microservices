@@ -1,0 +1,12 @@
+# Configuración no confidencial de ms-existencias.
+# Llega a catálogo y notificaciones por el nombre de sus Services.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: existencias-config
+  namespace: predistock
+data:
+  DJANGO_DEBUG: "false"
+  CATALOGO_SERVICE_URL: "http://ms-catalogo:8001/api/catalogo"
+  CATALOGO_VALIDACION: "true"
+  NOTIFICACIONES_SERVICE_URL: "http://ms-notificaciones:5001/api/notifications"

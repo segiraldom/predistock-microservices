@@ -1,0 +1,13 @@
+# Nombre DNS "existencias-db" dentro del clúster, el mismo que usa DATABASE_URL.
+apiVersion: v1
+kind: Service
+metadata:
+  name: existencias-db
+  namespace: predistock
+spec:
+  type: ClusterIP
+  selector:
+    app: existencias-db
+  ports:
+    - port: 5432
+      targetPort: 5432
