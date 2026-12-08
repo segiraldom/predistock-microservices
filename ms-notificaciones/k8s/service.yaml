@@ -1,0 +1,15 @@
+# ClusterIP: solo lo llama ms-existencias (y el gateway) por la red interna.
+apiVersion: v1
+kind: Service
+metadata:
+  name: ms-notificaciones
+  namespace: predistock
+spec:
+  type: ClusterIP
+  selector:
+    app: ms-notificaciones
+  ports:
+    - name: http
+      port: 5001
+      targetPort: 5001
+      protocol: TCP

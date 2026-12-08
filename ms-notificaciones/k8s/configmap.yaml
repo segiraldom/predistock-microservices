@@ -1,0 +1,8 @@
+# Configuración de ms-notificaciones. No tiene base de datos ni datos sensibles, así que no lleva Secret.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: notificaciones-config
+  namespace: predistock
+data:
+  PORT: "5001"
