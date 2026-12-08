@@ -1,0 +1,23 @@
+# Frontend (React compilado, servido por Nginx).
+# La URL del gateway queda fija al construir la imagen (ver el README de la raíz).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+  namespace: predistock
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: frontend
+  template:
+    metadata:
+      labels:
+        app: frontend
+    spec:
+      containers:
+        - name: frontend
+          image: frontend:1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 80
