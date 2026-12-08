@@ -9,7 +9,7 @@ Integrantes: Sebastián Giraldo Montoya y Cristian Alfredo Bedoya Beltrán.
 
 ![Diagrama de arquitectura](diagrama_arquitectura.png)
 
-Todo el tráfico entra por el **API Gateway** (puerto 8000), que valida el token JWT y reenvía la petición al microservicio correspondiente. Los microservicios y las bases de datos **no se publican** hacia el computador: solo son alcanzables desde la red interna de Docker.
+Todo el tráfico entra por el **API Gateway** (puerto 8000), que valida el token JWT y reenvía la petición al microservicio correspondiente. Los microservicios y las bases de datos **no se publican** hacia el computador: solo son alcanzables desde la red interna de Docker o del clúster. Los puertos de la tabla son los de Docker Compose; los de Kubernetes están en [Despliegue con Kubernetes](#despliegue-con-kubernetes-minikube).
 
 | Componente | Tecnología | Base de datos | Puerto | Documentación |
 |---|---|---|---|---|
@@ -23,7 +23,16 @@ Todo el tráfico entra por el **API Gateway** (puerto 8000), que valida el token
 
 Cada microservicio contiene en su carpeta `docs/` el modelo de datos (imagen y código de DBDiagram), el contrato OpenAPI (`*-openapi.yaml`) y las capturas del contrato (`Contratos_api/`).
 
-## Cómo ejecutar el sistema completo
+## Cómo desplegar el proyecto
+
+Hay dos formas, y cada una usa sus propios datos:
+
+| Forma | Para qué | Qué levanta hoy |
+|---|---|---|
+| [Docker Compose](#despliegue-con-docker-compose) | Apoyo para el desarrollo local | El sistema completo |
+| [Kubernetes](#despliegue-con-kubernetes-minikube) | Orquestación del proyecto | Frontend, catálogo, existencias, notificaciones y sus bases. Faltan gateway, usuarios y analítica |
+
+## Despliegue con Docker Compose
 
 ### Requisitos
 
@@ -134,6 +143,122 @@ docker compose down -v     # detiene todo y BORRA los datos (volúmenes); la pr�
 | `ms-usuarios` falla con `Cannot find module` | Reconstruir ese servicio: `docker compose up -d --build ms-usuarios`. |
 | Se quiere inspeccionar una base de datos | Las bases no se publican. Agregar temporalmente `ports` al servicio de la base en el compose (hay un comentario con el ejemplo). |
 
+## Despliegue con Kubernetes (Minikube)
+
+> **Alcance actual:** frontend, ms-catalogo, ms-existencias, ms-notificaciones y las bases de catálogo y existencias. El gateway, ms-usuarios y ms-analitica aún no están en el clúster, así que el frontend carga pero **no permite iniciar sesión**.
+
+### Requisitos
+
+- **Minikube** y **kubectl** instalados, con Docker como controlador de Minikube.
+- Los pasos se probaron en Linux.
+
+### Manifiestos
+
+Cada microservicio guarda sus manifiestos en su propia carpeta `k8s/`, junto a su código y su `Dockerfile`. En la raíz solo está lo común, el Namespace.
+
+```
+namespace.yaml            Namespace "predistock"
+ms-catalogo/k8s/          configmap, secret, deployment, service
+                          db-pvc, db-deployment, db-service (su PostgreSQL)
+ms-existencias/k8s/       igual que catálogo
+ms-notificaciones/k8s/    configmap, deployment, service
+frontend/k8s/             deployment, service
+```
+
+| Componente | Service | Réplicas |
+|---|---|---|
+| `catalogo-db`, `existencias-db` | ClusterIP 5432 | 1 |
+| `ms-notificaciones` | ClusterIP 5001 | 1 |
+| `ms-catalogo` | ClusterIP 8001 | 2 |
+| `ms-existencias` | ClusterIP 8002 | 2 |
+| `frontend` | NodePort 30517 | 2 |
+
+Los Services se llaman igual que en `docker-compose.yml`, así las URLs entre microservicios no cambian. Cada base usa un PersistentVolumeClaim para conservar los datos si su Pod se reemplaza.
+
+### Pasos
+
+Todos los comandos se ejecutan desde la raíz del repositorio. No se necesita el archivo `.env`: la configuración está en los ConfigMap y Secret.
+
+**1. Iniciar Minikube**
+
+```bash
+minikube start
+kubectl get nodes
+```
+
+**2. Construir las imágenes dentro de Minikube**
+
+```bash
+minikube image build -t ms-notificaciones:1.0 ./ms-notificaciones
+minikube image build -t ms-catalogo:1.0 ./ms-catalogo
+minikube image build -t ms-existencias:1.0 ./ms-existencias
+minikube image build -t frontend:1.0 \
+  --build-opt=opt=build-arg:VITE_GATEWAY_URL=http://$(minikube ip):30800/api ./frontend
+minikube image ls | grep 1.0
+```
+
+El frontend guarda la URL del gateway al compilarse; `30800` es el NodePort reservado para él. Con containerd como motor de Minikube, el argumento se escribe `opt=build-arg:NOMBRE=valor` (la forma `build-arg=...` falla).
+
+**3. Aplicar los manifiestos**, primero el Namespace y luego cada microservicio:
+
+```bash
+kubectl apply -f namespace.yaml
+kubectl apply -f ms-notificaciones/k8s/
+kubectl apply -f ms-catalogo/k8s/
+kubectl apply -f ms-existencias/k8s/
+kubectl apply -f frontend/k8s/
+kubectl get pods -n predistock
+```
+
+Es normal que catálogo y existencias se reinicien una o dos veces mientras su base arranca. Para actualizar un solo microservicio basta con aplicar su carpeta.
+
+**4. Cargar los datos de demostración** (una sola vez, cuando los Pods estén en `Running`):
+
+```bash
+kubectl exec -n predistock deploy/ms-catalogo -- python manage.py seed_catalogo --confirmo
+kubectl exec -n predistock deploy/ms-existencias -- python manage.py seed_existencias --confirmo --solo-si-vacio
+```
+
+**5. Verificar**
+
+```bash
+kubectl get all -n predistock
+kubectl get pvc -n predistock
+kubectl exec -n predistock deploy/ms-existencias -- curl -s http://ms-catalogo:8001/api/catalogo/health
+kubectl exec -n predistock deploy/ms-existencias -- curl -s http://ms-notificaciones:5001/api/notifications/health
+kubectl logs -n predistock deploy/ms-notificaciones
+minikube service frontend -n predistock --url
+```
+
+### Escalado, recuperación y actualizaciones
+
+```bash
+kubectl delete pod -n predistock <nombre-del-pod>     # el Deployment crea otro
+kubectl scale deployment ms-existencias -n predistock --replicas=3
+
+# Publicar una versión nueva (la imagen debe existir en el nodo) y revertirla
+minikube image build -t ms-notificaciones:1.1 ./ms-notificaciones
+kubectl set image deployment/ms-notificaciones ms-notificaciones=ms-notificaciones:1.1 -n predistock
+kubectl rollout status deployment/ms-notificaciones -n predistock
+kubectl rollout history deployment/ms-notificaciones -n predistock
+kubectl rollout undo deployment/ms-notificaciones -n predistock
+```
+
+### Detener y limpiar
+
+```bash
+minikube stop                           # detiene el clúster y conserva los datos
+kubectl delete namespace predistock     # BORRA el despliegue, los volúmenes y sus datos
+```
+
+### Problemas frecuentes
+
+| Síntoma | Causa y solución |
+|---|---|
+| Pod en `ErrImagePull` o `ImagePullBackOff` | La imagen no está en Minikube: repetir el paso 2 y comprobar con `minikube image ls`. |
+| Pod que no arranca | Revisar los eventos con `kubectl describe pod -n predistock <nombre>` y la salida con `kubectl logs`. |
+| `namespaces "predistock" not found` | Falta aplicar `namespace.yaml` (paso 3). |
+
 ## Pruebas
 
 ### Pruebas automáticas de cada microservicio
@@ -208,4 +333,4 @@ Bitácora con el historial de uso de inteligencia artificial sobre el proyecto: 
 - Un Dockerfile por microservicio y orquestación local con Docker Compose.
 - Datos de demostración cargados automáticamente.
 - 15 pruebas de rendimiento por integrante con resultados preliminares.
-- La orquestación en Kubernetes no forma parte de esta entrega.
+- La orquestación en Kubernetes no formó parte de esta entrega; su avance está en [Despliegue con Kubernetes](#despliegue-con-kubernetes-minikube).
