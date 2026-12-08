@@ -1,0 +1,6 @@
+# Único recurso común: agrupa todos los recursos de PrediStock en el clúster.
+# Los manifiestos de cada microservicio están en la carpeta k8s/ de ese microservicio.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: predistock
