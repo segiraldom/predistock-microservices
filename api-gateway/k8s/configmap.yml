@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gateway-config
+  namespace: predistock
+data:
+  APP_ENV: "production"
+  APP_DEBUG: "false"
+  USUARIOS_SERVICE_URL: "http://ms-usuarios:3000"
+  CATALOGO_SERVICE_URL: "http://ms-catalogo:8001"
+  EXISTENCIAS_SERVICE_URL: "http://ms-existencias:8002"
+  ANALYTICS_SERVICE_URL: "http://ms-analitica:5000"
+  NOTIFICACIONES_SERVICE_URL: "http://ms-notificaciones:5001"

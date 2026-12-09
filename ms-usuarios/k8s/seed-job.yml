@@ -1,0 +1,18 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: seed-usuarios
+  namespace: predistock
+spec:
+  backoffLimit: 5
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: seed-usuarios
+          image: ms-usuarios:1.0
+          imagePullPolicy: IfNotPresent
+          command: ["node", "seed.js"]
+          envFrom:
+            - secretRef:
+                name: usuarios-secret
