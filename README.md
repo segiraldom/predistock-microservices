@@ -373,8 +373,6 @@ Informes completos en [`performance-tests/resultados-entrega4/`](performance-tes
 | 200 usuarios, rampa 30 | 2.126 | 0 | 1,8 s | 11 s | 35,9 |
 | 500 usuarios, rampa 50 | 431 | 0 | 26 s | 48 s | 7,3 |
 
-Los informes de las pruebas de usuarios, analítica y gateway (Cristian) están en la misma carpeta.
-
 **Comparación antes y después (Sebastián)**
 
 | Carga | Mediana | p95 | Peticiones/s |
@@ -398,6 +396,16 @@ La comparación mide el efecto conjunto de estos cambios, no el de cada uno por 
 - El **inicio de sesión** es ahora el punto más lento (mediana de 7,1 s con 100 usuarios y de 11 s con 200), por el costo de calcular el hash de las contraseñas. Es el siguiente punto a optimizar.
 - Con **500 usuarios** el sistema se satura (mediana de 26 s, sin errores): todos los componentes y Locust comparten un solo computador.
 - **Hallazgo sobre el escalado automático:** en una primera corrida de 100 usuarios el HPA subió el gateway de 2 a 4 réplicas durante la prueba y 13 inicios de sesión recibieron `Connection refused`. La causa más probable es que el Service envió tráfico a los Pods nuevos antes de que el gateway estuviera escuchando, porque no tenía una verificación de preparación (`readinessProbe`). Después de las mediciones se agregó un `readinessProbe` y un `livenessProbe` a todos los Deployments; esa corrección **aún no se ha vuelto a medir**. Esa corrida se repitió; la tabla muestra la repetición, en la que el HPA no alcanzó a escalar y no hubo fallos.
+
+
+**Pruebas de usuarios, analítica y gateway (Cristian):**
+
+| Carga | Peticiones | Fallos | Promedio | Máximo | Peticiones/s | Duración |
+|---|---|---|---|---|---|---|
+| 20 usuarios, rampa 5 | 787 | 0 | 85,03 ms | 923 ms | 13,11 | 60 s |
+| 100 usuarios, rampa 50 | 580 | 0 | 3,10 s | 11,31 s | 23,91 | 24 s |
+| 200 usuarios, rampa 30 | 160 | 2 | 6,28 s | 36,42 s | 3,58 | 45 s |
+| 500 usuarios, rampa 50 | 480 | 4 | 16,76 s | 54,82 s | 7,99 | 60 s |
 
 ### Comparación antes y después (Cristian)
 
