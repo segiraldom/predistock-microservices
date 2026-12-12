@@ -20,6 +20,20 @@ spec:
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8002
+          readinessProbe:
+            httpGet:
+              path: /api/existencias/health
+              port: 8002
+            initialDelaySeconds: 15
+            periodSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /api/existencias/health
+              port: 8002
+            initialDelaySeconds: 60
+            periodSeconds: 10
+            failureThreshold: 5
           env:
             - name: DATABASE_URL
               valueFrom:

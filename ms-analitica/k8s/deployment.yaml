@@ -31,6 +31,20 @@ spec:
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 5000
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 5000
+            initialDelaySeconds: 20
+            periodSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 5000
+            initialDelaySeconds: 90
+            periodSeconds: 10
+            failureThreshold: 5
           envFrom:
             - configMapRef:
                 name: analitica-config
