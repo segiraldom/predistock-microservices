@@ -30,7 +30,7 @@ Hay dos formas, y cada una usa sus propios datos:
 | Forma | Para qué | Qué levanta hoy |
 |---|---|---|
 | [Docker Compose](#despliegue-con-docker-compose) | Apoyo para el desarrollo local | El sistema completo |
-| [Kubernetes](#despliegue-con-kubernetes-minikube) | Orquestación del proyecto | Frontend, catálogo, existencias, notificaciones y sus bases. Faltan gateway, usuarios y analítica |
+| [Kubernetes](#despliegue-con-kubernetes-minikube) | Orquestación del proyecto | El sistema completo: gateway, frontend, los cinco microservicios y sus bases |
 
 ## Despliegue con Docker Compose
 
@@ -99,7 +99,7 @@ El sistema está listo cuando los servicios `seed-usuarios`, `seed-catalogo` y `
 
 ```bash
 # 1. Iniciar sesión y guardar el token
-curl -s -X POST http://localhost:8000/api/auth/login \
+curl -s -X POST http://localhost:8000/api/usuarios/auth/login \
   -H "Content-Type: application/json" \
   -d '{"email":"admin@predistock.com","password":"Admin2026*"}'
 
@@ -145,11 +145,12 @@ docker compose down -v     # detiene todo y BORRA los datos (volúmenes); la pr�
 
 ## Despliegue con Kubernetes (Minikube)
 
-> **Alcance actual:** frontend, ms-catalogo, ms-existencias, ms-notificaciones y las bases de catálogo y existencias. El gateway, ms-usuarios y ms-analitica aún no están en el clúster, así que el frontend carga pero **no permite iniciar sesión**.
+Despliega el sistema completo en un clúster local: frontend, API Gateway, los cinco microservicios y las tres bases de datos. Solo el frontend (puerto 30517) y el gateway (puerto 30080) se publican fuera del clúster; todo lo demás es interno.
 
 ### Requisitos
 
 - **Minikube** y **kubectl** instalados, con Docker como controlador de Minikube.
+- Unos 6 GB de memoria disponibles para Minikube.
 - Los pasos se probaron en Linux.
 
 ### Manifiestos
@@ -158,22 +159,28 @@ Cada microservicio guarda sus manifiestos en su propia carpeta `k8s/`, junto a s
 
 ```
 namespace.yaml            Namespace "predistock"
+api-gateway/k8s/          configmap, secret, deployment, service, hpa
+ms-usuarios/k8s/          configmap, secret, deployment, service, db (su PostgreSQL), seed-job
 ms-catalogo/k8s/          configmap, secret, deployment, service
                           db-pvc, db-deployment, db-service (su PostgreSQL)
 ms-existencias/k8s/       igual que catálogo
 ms-notificaciones/k8s/    configmap, deployment, service
+ms-analitica/k8s/         configmap, secret, deployment, service, db (su PostgreSQL)
 frontend/k8s/             deployment, service
 ```
 
 | Componente | Service | Réplicas |
 |---|---|---|
-| `catalogo-db`, `existencias-db` | ClusterIP 5432 | 1 |
-| `ms-notificaciones` | ClusterIP 5001 | 1 |
+| `api-gateway` | **NodePort 30080** | 3 (el HPA las ajusta entre 2 y 5 según la CPU) |
+| `frontend` | **NodePort 30517** | 2 |
+| `ms-usuarios` | ClusterIP 3000 | 2 |
 | `ms-catalogo` | ClusterIP 8001 | 2 |
 | `ms-existencias` | ClusterIP 8002 | 2 |
-| `frontend` | NodePort 30517 | 2 |
+| `ms-notificaciones` | ClusterIP 5001 | 1 |
+| `ms-analitica` | ClusterIP 5000 | 1 |
+| `autentificacion-db`, `catalogo-db`, `existencias-db`, `analitica-db` | ClusterIP 5432 | 1 cada una |
 
-Los Services se llaman igual que en `docker-compose.yml`, así las URLs entre microservicios no cambian. Cada base usa un PersistentVolumeClaim para conservar los datos si su Pod se reemplaza.
+Los Services se llaman igual que en `docker-compose.yml`, así las URLs entre microservicios no cambian. Cada base usa un PersistentVolumeClaim para conservar los datos si su Pod se reemplaza, y ms-analitica tiene además un volumen para sus modelos. La configuración va en ConfigMap y Secret de cada microservicio.
 
 ### Pasos
 
@@ -189,15 +196,18 @@ kubectl get nodes
 **2. Construir las imágenes dentro de Minikube**
 
 ```bash
+minikube image build -t api-gateway:1.0 ./api-gateway
+minikube image build -t ms-usuarios:1.0 ./ms-usuarios
 minikube image build -t ms-notificaciones:1.0 ./ms-notificaciones
 minikube image build -t ms-catalogo:1.0 ./ms-catalogo
 minikube image build -t ms-existencias:1.0 ./ms-existencias
+minikube image build -t ms-analitica:1.0 ./ms-analitica
 minikube image build -t frontend:1.0 \
-  --build-opt=opt=build-arg:VITE_GATEWAY_URL=http://$(minikube ip):30800/api ./frontend
+  --build-opt=opt=build-arg:VITE_GATEWAY_URL=http://$(minikube ip):30080/api ./frontend
 minikube image ls | grep 1.0
 ```
 
-El frontend guarda la URL del gateway al compilarse; `30800` es el NodePort reservado para él. Con containerd como motor de Minikube, el argumento se escribe `opt=build-arg:NOMBRE=valor` (la forma `build-arg=...` falla).
+El frontend guarda la URL del gateway al compilarse; `30080` es el NodePort del gateway. Si cambia el puerto o la IP de Minikube, hay que reconstruir esta imagen. Con containerd como motor de Minikube, el argumento se escribe `opt=build-arg:NOMBRE=valor` (la forma `build-arg=...` falla). La construcción de ms-analitica tarda unos minutos.
 
 **3. Aplicar los manifiestos**, primero el Namespace y luego cada microservicio:
 
@@ -206,28 +216,45 @@ kubectl apply -f namespace.yaml
 kubectl apply -f ms-notificaciones/k8s/
 kubectl apply -f ms-catalogo/k8s/
 kubectl apply -f ms-existencias/k8s/
+kubectl apply -f ms-usuarios/k8s/
+kubectl apply -f ms-analitica/k8s/
+kubectl apply -f api-gateway/k8s/
 kubectl apply -f frontend/k8s/
 kubectl get pods -n predistock
 ```
 
-Es normal que catálogo y existencias se reinicien una o dos veces mientras su base arranca. Para actualizar un solo microservicio basta con aplicar su carpeta.
+Es normal que catálogo y existencias se reinicien una o dos veces mientras su base arranca. Para actualizar un solo microservicio basta con aplicar su carpeta. Los usuarios de demostración los carga solos el Job `seed-usuarios` (queda en `Completed`).
 
-**4. Cargar los datos de demostración** (una sola vez, cuando los Pods estén en `Running`):
+**4. Cargar los datos de catálogo y existencias** (una sola vez, cuando los Pods estén en `Running`):
 
 ```bash
 kubectl exec -n predistock deploy/ms-catalogo -- python manage.py seed_catalogo --confirmo
 kubectl exec -n predistock deploy/ms-existencias -- python manage.py seed_existencias --confirmo --solo-si-vacio
 ```
 
-**5. Verificar**
+**5. Abrir el sistema**
+
+- Interfaz web: `http://$(minikube ip):30517` (o `minikube service frontend -n predistock --url`).
+- API Gateway: `http://$(minikube ip):30080/api`.
+
+Los usuarios de demostración y los ejemplos con `curl` son los de la sección de Docker Compose; solo cambia la dirección del gateway. Para entrenar la analítica (una sola vez):
+
+```bash
+TOKEN=$(curl -s -X POST http://$(minikube ip):30080/api/usuarios/auth/login -H "Content-Type: application/json" \
+  -d '{"email":"admin@predistock.com","password":"Admin2026*"}' | python3 -c 'import sys,json;print(json.load(sys.stdin)["token"])')
+curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d "{}" \
+  http://$(minikube ip):30080/api/analytics/train
+```
+
+**6. Verificar**
 
 ```bash
 kubectl get all -n predistock
 kubectl get pvc -n predistock
+kubectl get hpa -n predistock
 kubectl exec -n predistock deploy/ms-existencias -- curl -s http://ms-catalogo:8001/api/catalogo/health
 kubectl exec -n predistock deploy/ms-existencias -- curl -s http://ms-notificaciones:5001/api/notifications/health
 kubectl logs -n predistock deploy/ms-notificaciones
-minikube service frontend -n predistock --url
 ```
 
 ### Escalado, recuperación y actualizaciones
@@ -258,6 +285,8 @@ kubectl delete namespace predistock     # BORRA el despliegue, los volúmenes y 
 | Pod en `ErrImagePull` o `ImagePullBackOff` | La imagen no está en Minikube: repetir el paso 2 y comprobar con `minikube image ls`. |
 | Pod que no arranca | Revisar los eventos con `kubectl describe pod -n predistock <nombre>` y la salida con `kubectl logs`. |
 | `namespaces "predistock" not found` | Falta aplicar `namespace.yaml` (paso 3). |
+| El frontend carga pero el inicio de sesión no responde | La imagen del frontend se compiló con otra dirección del gateway (por ejemplo, otra IP de Minikube). Repetir la construcción del frontend (paso 2) y reiniciarlo con `kubectl rollout restart deployment/frontend -n predistock`. |
+| `kubectl get hpa` muestra `<unknown>` en la CPU | El HPA tarda un par de minutos en recibir métricas; si persiste, habilitar el complemento con `minikube addons enable metrics-server`. |
 
 ## Pruebas
 
@@ -289,7 +318,16 @@ docker compose --profile testing run --rm locust locust -f locustfile.py --headl
   --html resultados-entrega3/informe.html Pruebas_Sebastian
 ```
 
-### Resultados preliminares (Entrega 3)
+**Contra Kubernetes.** Con el sistema desplegado en Minikube, Locust corre en su contenedor con la red del computador y apunta al NodePort del gateway (ejemplo: 100 usuarios, rampa de 50, 60 segundos):
+
+```bash
+docker build -t predistock-locust:local performance-tests
+docker run --rm --network host -v "$PWD/performance-tests":/locust -w /locust predistock-locust:local \
+  locust -f locustfile.py --headless -u 100 -r 50 -t 60s -H http://$(minikube ip):30080 \
+  --html resultados-entrega4/informe.html Pruebas_Sebastian
+```
+
+### Línea base: resultados de la Entrega 3
 
 Informes completos en [`performance-tests/resultados-entrega3/`](performance-tests/resultados-entrega3/). Todas las corridas se hicieron en un solo computador, con el sistema y Locust en la misma máquina, así que los tiempos absolutos son orientativos.
 
@@ -319,6 +357,45 @@ Informes completos en [`performance-tests/resultados-entrega3/`](performance-tes
 - El inicio de sesión también es lento con muchos usuarios simultáneos (el hash de contraseñas consume CPU).
 - Estos resultados son la **línea base "antes"** para las optimizaciones de la Entrega 4 (más procesos en el gateway, servidor de producción y revisión del login), que se compararán "antes y después".
 
+### Resultados finales (Entrega 4)
+
+Informes completos en [`performance-tests/resultados-entrega4/`](performance-tests/resultados-entrega4/). Las corridas se hicieron contra el sistema desplegado en Kubernetes (Minikube, un solo nodo), a través del NodePort del gateway, con Locust en el mismo computador. Cada corrida dura 60 segundos.
+
+**Pruebas de catálogo y existencias (Sebastián):**
+
+| Carga | Peticiones | Fallos | Mediana | p95 | Peticiones/s |
+|---|---|---|---|---|---|
+| 20 usuarios, rampa 5 | 754 | 0 | 74 ms | 160 ms | 12,7 |
+| 100 usuarios, rampa 50 | 1.663 | 0 | 1,6 s | 3,6 s | 28,1 |
+| 200 usuarios, rampa 30 | 2.126 | 0 | 1,8 s | 11 s | 35,9 |
+| 500 usuarios, rampa 50 | 431 | 0 | 26 s | 48 s | 7,3 |
+
+Los informes de las pruebas de usuarios, analítica y gateway (Cristian) están en la misma carpeta.
+
+**Comparación antes y después (Sebastián)**
+
+| Carga | Mediana | p95 | Peticiones/s |
+|---|---|---|---|
+| 20 usuarios | 160 ms → **74 ms** | 680 ms → **160 ms** | 11,4 → 12,7 |
+| 100 usuarios | 5,1 s → **1,6 s** | 6,8 s → **3,6 s** | 13,1 → **28,1** |
+| 200 usuarios | 10 s → **1,8 s** | 26 s → **11 s** | 10,3 → **35,9** |
+
+"Antes" es la Entrega 3 (Docker Compose, gateway con un solo proceso, corridas de 2 minutos); "después" es la Entrega 4 (Kubernetes, corridas de 60 segundos). Las optimizaciones aplicadas entre ambas:
+
+- El gateway atiende con 4 procesos (`PHP_CLI_SERVER_WORKERS=4`) en lugar de uno.
+- El gateway tiene varias réplicas y un HorizontalPodAutoscaler (de 2 a 5 réplicas según la CPU).
+- ms-catalogo y ms-existencias corren con 2 réplicas cada uno, detrás de su Service.
+
+La comparación mide el efecto conjunto de estos cambios, no el de cada uno por separado.
+
+**Lectura de los resultados**
+
+- Se eliminó el estancamiento de la Entrega 3: el sistema ya no se queda en 10 a 13 peticiones por segundo, sino que llega a unas 28 con 100 usuarios y 36 con 200.
+- **RNF06 (consultas por debajo de 2 s)** se cumple en la mediana con 20, 100 y 200 usuarios. Con 200 usuarios cada endpoint de catálogo y existencias responde entre 1,4 y 2 s de mediana; el p95 de 11 s lo eleva sobre todo el inicio de sesión.
+- El **inicio de sesión** es ahora el punto más lento (mediana de 7,1 s con 100 usuarios y de 11 s con 200), por el costo de calcular el hash de las contraseñas. Es el siguiente punto a optimizar.
+- Con **500 usuarios** el sistema se satura (mediana de 26 s, sin errores): todos los componentes y Locust comparten un solo computador.
+- **Hallazgo sobre el escalado automático:** en una primera corrida de 100 usuarios el HPA subió el gateway de 2 a 4 réplicas durante la prueba y 13 inicios de sesión recibieron `Connection refused`. La causa más probable es que el Service envió tráfico a los Pods nuevos antes de que el gateway estuviera escuchando, porque no tiene una verificación de preparación (`readinessProbe`). Esa corrida se repitió; la tabla muestra la repetición, en la que el HPA no alcanzó a escalar y no hubo fallos.
+
 ## Documentación del proyecto
 
 ### Entregable 1 y 2
@@ -326,11 +403,18 @@ Documento del proyecto: [Word](https://docs.google.com/document/d/1pFcNoO7ipG6wN
 
 Bitácora con el historial de uso de inteligencia artificial sobre el proyecto: [Excel](https://docs.google.com/spreadsheets/d/1wuUlhUjcsTYM6YiBSMaE9YGNzpfD2nWwGhTXV3rdr9c/edit?usp=sharing)
 
-## Estado y alcance de la Entrega 3
+## Estado y alcance
+
+### Entrega 3
 
 - Microservicios implementados y accesibles únicamente a través del API Gateway.
 - Comunicación entre microservicios por REST: existencias consulta a catálogo y avisa a notificaciones, y analítica lee el histórico y el stock de existencias a través del gateway.
 - Un Dockerfile por microservicio y orquestación local con Docker Compose.
 - Datos de demostración cargados automáticamente.
 - 15 pruebas de rendimiento por integrante con resultados preliminares.
-- La orquestación en Kubernetes no formó parte de esta entrega; su avance está en [Despliegue con Kubernetes](#despliegue-con-kubernetes-minikube).
+
+### Entrega 4
+
+- Sistema completo desplegado en Kubernetes: un Deployment y un Service por componente, ConfigMap y Secret por microservicio, volúmenes persistentes para las bases y escalado con réplicas y un HorizontalPodAutoscaler en el gateway. Ver [Despliegue con Kubernetes](#despliegue-con-kubernetes-minikube).
+- Todas las peticiones externas pasan por el API Gateway; solo el gateway y el frontend se publican fuera del clúster.
+- Resultados finales de las pruebas de rendimiento y comparación antes/después: ver [Resultados finales (Entrega 4)](#resultados-finales-entrega-4).
