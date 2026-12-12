@@ -68,6 +68,10 @@ Al iniciar, el contenedor aplica las migraciones y arranca gunicorn en el puerto
 
 `ms-existencias` valida contra este servicio (`CATALOGO_VALIDACION=true` en el compose). La base arranca vacía, así que mientras no haya productos y proveedores cargados, existencias rechaza con 422 cualquier producto o proveedor. Para trabajar sin catálogo, poner esa variable en `false`.
 
+### Kubernetes
+
+Los manifiestos están en [`k8s/`](k8s/) (Deployment con `readinessProbe` y `livenessProbe` sobre el endpoint de salud, Service ClusterIP, ConfigMap y Secret). Se aplican con `kubectl apply -f ms-catalogo/k8s/`; los pasos completos están en el [README principal](../README.md#despliegue-con-kubernetes-minikube).
+
 ### Variables de entorno
 
 | Variable | Valor por defecto | Para qué sirve |
@@ -98,4 +102,4 @@ La base arranca vacía. Para cargar un catálogo de demostración (3 unidades, 7
 docker compose exec ms-catalogo python manage.py seed_catalogo --confirmo
 ```
 
-Sin `--confirmo` solo describe lo que haría. El comando usa los endpoints reales del servicio (mismas validaciones) y es idempotente: lo que ya existe se reutiliza. En `docker-compose.yml` lo ejecuta automáticamente el servicio de un solo uso `seed-catalogo` en cada arranque, y el seeder de existencias espera a que termine (existencias necesita estos productos). El comando es el mismo en Windows, Linux y Kubernetes.
+Sin `--confirmo` solo describe lo que haría. El comando usa los endpoints reales del servicio (mismas validaciones) y es idempotente: lo que ya existe se reutiliza. En `docker-compose.yml` lo ejecuta automáticamente el servicio de un solo uso `seed-catalogo` en cada arranque, y el seeder de existencias espera a que termine (existencias necesita estos productos). En Kubernetes se ejecuta una vez con `kubectl exec -n predistock deploy/ms-catalogo -- python manage.py seed_catalogo --confirmo` (ver el [README principal](../README.md#despliegue-con-kubernetes-minikube)).

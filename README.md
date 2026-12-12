@@ -14,7 +14,7 @@ Todo el tráfico entra por el **API Gateway** (puerto 8000), que valida el token
 | Componente | Tecnología | Base de datos | Puerto | Documentación |
 |---|---|---|---|---|
 | API Gateway | Laravel (PHP) | — | **8000** (publicado) | [api-gateway](api-gateway/README.md) |
-| Frontend | React / Vite | — | **5173** (publicado) | [frontend](frontend) |
+| Frontend | React / Vite | — | **5173** (publicado) | [frontend](frontend/README.md) |
 | ms-usuarios | Express | PostgreSQL | 3000 (interno) | [ms-usuarios](ms-usuarios/README.md) |
 | ms-catalogo | Django | PostgreSQL | 8001 (interno) | [ms-catalogo](ms-catalogo/README.md) |
 | ms-existencias | Django | PostgreSQL | 8002 (interno) | [ms-existencias](ms-existencias/README.md) |
@@ -180,7 +180,7 @@ frontend/k8s/             deployment, service
 | `ms-analitica` | ClusterIP 5000 | 1 |
 | `autentificacion-db`, `catalogo-db`, `existencias-db`, `analitica-db` | ClusterIP 5432 | 1 cada una |
 
-Los Services se llaman igual que en `docker-compose.yml`, así las URLs entre microservicios no cambian. Cada base usa un PersistentVolumeClaim para conservar los datos si su Pod se reemplaza, y ms-analitica tiene además un volumen para sus modelos. La configuración va en ConfigMap y Secret de cada microservicio.
+Los Services se llaman igual que en `docker-compose.yml`, así las URLs entre microservicios no cambian. Cada base usa un PersistentVolumeClaim para conservar los datos si su Pod se reemplaza, y ms-analitica tiene además un volumen para sus modelos. La configuración va en ConfigMap y Secret de cada microservicio. Cada Deployment declara `readinessProbe` (no recibe tráfico hasta que responde) y `livenessProbe` (se reinicia si deja de responder): usan `/health` de cada servicio y, en el gateway, una comprobación de puerto.
 
 ### Pasos
 
@@ -296,6 +296,9 @@ kubectl delete namespace predistock     # BORRA el despliegue, los volúmenes y 
 docker compose exec ms-catalogo python manage.py test catalogo        # 122 pruebas
 docker compose exec ms-existencias python manage.py test inventario   # 98 pruebas
 cd ms-notificaciones && npm install && npm test                       # 35 pruebas (jest)
+cd ms-usuarios && npm install && npm test                            # 4 pruebas (jest)
+docker compose exec ms-analitica python -m pytest tests               # pytest
+cd frontend && npm install && npm test                                # vitest
 ```
 
 ### Pruebas de rendimiento (Locust)
@@ -394,7 +397,7 @@ La comparación mide el efecto conjunto de estos cambios, no el de cada uno por 
 - **RNF06 (consultas por debajo de 2 s)** se cumple en la mediana con 20, 100 y 200 usuarios. Con 200 usuarios cada endpoint de catálogo y existencias responde entre 1,4 y 2 s de mediana; el p95 de 11 s lo eleva sobre todo el inicio de sesión.
 - El **inicio de sesión** es ahora el punto más lento (mediana de 7,1 s con 100 usuarios y de 11 s con 200), por el costo de calcular el hash de las contraseñas. Es el siguiente punto a optimizar.
 - Con **500 usuarios** el sistema se satura (mediana de 26 s, sin errores): todos los componentes y Locust comparten un solo computador.
-- **Hallazgo sobre el escalado automático:** en una primera corrida de 100 usuarios el HPA subió el gateway de 2 a 4 réplicas durante la prueba y 13 inicios de sesión recibieron `Connection refused`. La causa más probable es que el Service envió tráfico a los Pods nuevos antes de que el gateway estuviera escuchando, porque no tiene una verificación de preparación (`readinessProbe`). Esa corrida se repitió; la tabla muestra la repetición, en la que el HPA no alcanzó a escalar y no hubo fallos.
+- **Hallazgo sobre el escalado automático:** en una primera corrida de 100 usuarios el HPA subió el gateway de 2 a 4 réplicas durante la prueba y 13 inicios de sesión recibieron `Connection refused`. La causa más probable es que el Service envió tráfico a los Pods nuevos antes de que el gateway estuviera escuchando, porque no tenía una verificación de preparación (`readinessProbe`). Después de las mediciones se agregó un `readinessProbe` y un `livenessProbe` a todos los Deployments; esa corrección **aún no se ha vuelto a medir**. Esa corrida se repitió; la tabla muestra la repetición, en la que el HPA no alcanzó a escalar y no hubo fallos.
 
 ## Documentación del proyecto
 

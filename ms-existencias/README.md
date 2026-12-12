@@ -53,6 +53,10 @@ Al iniciar, el contenedor aplica las migraciones y arranca gunicorn en el puerto
 
 **El puerto 8002 no se publica hacia el computador.** El servicio no valida el JWT: confía en las cabeceras `X-Usuario-Id`, `X-Rol` y `X-Bodega-Id` que agrega el API Gateway, así que solo debe ser alcanzable desde la red interna. Para usarlo desde fuera, entrar por el Gateway (`http://localhost:8000/api/existencias/...`). Solo para depurar, agregar temporalmente `ports: ["8002:8002"]` al servicio en el compose.
 
+### Kubernetes
+
+Los manifiestos están en [`k8s/`](k8s/) (Deployment con `readinessProbe` y `livenessProbe` sobre el endpoint de salud, Service ClusterIP, ConfigMap y Secret). Se aplican con `kubectl apply -f ms-existencias/k8s/`; los pasos completos están en el [README principal](../README.md#despliegue-con-kubernetes-minikube).
+
 ### Variables de entorno
 
 | Variable | Valor por defecto | Para qué sirve |
@@ -114,4 +118,4 @@ Crea 3 bodegas (`SEED-B1`..`SEED-B3`), 30 series producto-bodega con 12 meses de
 - Todo pasa por los endpoints reales (mismas reglas de kardex, FEFO y alertas); lo único que se escribe directamente es la fecha de cada registro, porque la API no acepta fechas pasadas.
 - Sin `--confirmo` solo describe lo que haría. `--hasta AAAA-MM-DD` cierra el histórico en esa fecha (por defecto, ayer).
 - Los movimientos no se pueden borrar, así que el comando se detiene si ya hay movimientos. Para repetir la siembra hay que recrear el volumen de la base de existencias.
-- En `docker-compose.yml` lo ejecuta automáticamente el servicio de un solo uso `seed-existencias` (con `--solo-si-vacio`, que no hace nada si ya hay datos), después de `seed-catalogo`. Con un simple `docker compose up -d --build` el sistema queda con datos, sin scripts propios de un sistema operativo. En Kubernetes serían Jobs con esta misma imagen y comando.
+- En `docker-compose.yml` lo ejecuta automáticamente el servicio de un solo uso `seed-existencias` (con `--solo-si-vacio`, que no hace nada si ya hay datos), después de `seed-catalogo`. Con un simple `docker compose up -d --build` el sistema queda con datos, sin scripts propios de un sistema operativo. En Kubernetes se ejecuta una sola vez con `kubectl exec -n predistock deploy/ms-existencias -- python manage.py seed_existencias --confirmo --solo-si-vacio` (ver el [README principal](../README.md#despliegue-con-kubernetes-minikube)).

@@ -38,3 +38,68 @@ Contrato OpenAPI: [`docs/analitica-openapi.yaml`](docs/analitica-openapi.yaml). 
 ![Métodos](docs/Contratos_api/metodos.png)
 
 Capturas por endpoint en [`docs/Contratos_api/`](docs/Contratos_api/): pipeline (`metodo_run`), segmentación (`metodo_segmentation`), predicciones (`metodo_predictions`) e indicadores (`metodo_indicators`).
+
+## Endpoints
+
+Rutas vía Gateway (prefijo `/api/analytics`), permitidas a los roles ADMIN y ANALISTA. El contrato OpenAPI describe el diseño de la Entrega 2; **estas son las rutas implementadas**:
+
+| Ruta | Método | Descripción |
+|---|---|---|
+| `/train` | POST | Ejecuta el pipeline completo: extracción del histórico desde existencias, limpieza, K-Means, Random Forest y cálculo de sugerencias. Responde `201` con las métricas; `400` si no hay movimientos, `422` si los datos no alcanzan para entrenar y `503` si existencias no responde |
+| `/segmentation` | GET | Grupo de rotación por producto y bodega (opcional `warehouse_id`) |
+| `/predictions` | GET | Demanda futura estimada por producto y bodega (opcional `warehouse_id`) |
+| `/suggestions` | GET | Stock óptimo sugerido por producto y bodega (opcional `warehouse_id`) |
+| `/health` | GET | Estado del servicio (solo red interna, ruta `/health` sin prefijo) |
+
+En el contrato OpenAPI, `POST /pipeline/run` corresponde a `POST /train` y `GET /dashboard/indicators` aún no existe como ruta: el frontend arma el panel con `segmentation`, `predictions` y `suggestions`.
+
+### Cómo probarlo
+
+El entrenamiento no se dispara solo y solo puede hacerlo un ADMIN. Hay que haber sembrado antes existencias (ver [README principal](../README.md)):
+
+```bash
+TOKEN=$(curl -s -X POST http://localhost:8000/api/usuarios/auth/login -H "Content-Type: application/json" \
+  -d '{"email":"admin@predistock.com","password":"Admin2026*"}' | python3 -c 'import sys,json;print(json.load(sys.stdin)["token"])')
+curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d "{}" http://localhost:8000/api/analytics/train
+curl -s -H "Authorization: Bearer $TOKEN" "http://localhost:8000/api/analytics/segmentation?warehouse_id=1"
+```
+
+También se puede entrenar desde la pantalla **Analítica** del frontend. El entrenamiento puede tardar de decenas de segundos a unos minutos.
+
+## Cómo funciona el pipeline
+
+| Módulo (`app/pipeline/`) | Función |
+|---|---|
+| `collector.py` | Obtiene movimientos y stock de ms-existencias **a través del API Gateway** (nunca de su base de datos) |
+| `preprocessor.py` | Limpieza y normalización de los datos |
+| `clustering.py` | Segmentación por rotación con K-Means |
+| `demand_predictor.py` | Predicción de demanda por bodega con Random Forest; el modelo nuevo solo reemplaza al vigente si R² > 0.70 |
+| `inventory_rules.py` | Calcula las sugerencias de stock a partir de las predicciones |
+
+## Cómo se ejecuta
+
+```bash
+docker compose up -d --build analitica-db ms-analitica
+docker compose ps
+docker compose logs -f ms-analitica
+```
+
+El puerto 5000 no se publica: se usa por el Gateway. Como el recolector llama al Gateway, el Gateway y existencias deben estar levantados. En Kubernetes, los manifiestos están en [`k8s/`](k8s/) (con un PVC `analitica-models-pvc` para los modelos); esta imagen tarda unos minutos en construirse por scikit-learn y pandas.
+
+### Variables de entorno
+
+| Variable | Para qué sirve |
+|---|---|
+| `DATABASE_URL` | Conexión a `analitica_db` |
+| `EXISTENCIAS_SERVICE_URL` | Base desde la que se leen los datos (`http://api-gateway:8000/api`) |
+| `MODELS_STORAGE_PATH` | Carpeta de los modelos entrenados (`/app/models`, volumen persistente) |
+| `PORT` | Puerto de Flask (5000) |
+| `FLASK_ENV` | Con `development` activa el modo de depuración |
+
+## Pruebas
+
+Pruebas con pytest en [`tests/`](tests/) (`test_analytics.py` y `test_collector.py`), que no necesitan los otros servicios:
+
+```bash
+docker compose exec ms-analitica python -m pytest tests
+```
