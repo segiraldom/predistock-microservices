@@ -399,6 +399,27 @@ La comparación mide el efecto conjunto de estos cambios, no el de cada uno por 
 - Con **500 usuarios** el sistema se satura (mediana de 26 s, sin errores): todos los componentes y Locust comparten un solo computador.
 - **Hallazgo sobre el escalado automático:** en una primera corrida de 100 usuarios el HPA subió el gateway de 2 a 4 réplicas durante la prueba y 13 inicios de sesión recibieron `Connection refused`. La causa más probable es que el Service envió tráfico a los Pods nuevos antes de que el gateway estuviera escuchando, porque no tenía una verificación de preparación (`readinessProbe`). Después de las mediciones se agregó un `readinessProbe` y un `livenessProbe` a todos los Deployments; esa corrección **aún no se ha vuelto a medir**. Esa corrida se repitió; la tabla muestra la repetición, en la que el HPA no alcanzó a escalar y no hubo fallos.
 
+### Comparación antes y después (Cristian)
+
+| Carga | Promedio | Máximo | Peticiones/s | Fallos |
+|---|---|---|---|---|
+| 20 usuarios (rampa 5) | 2,31 s → **85,03 ms** | 30,02 s → **923 ms** | 5,49 → **13,11** | 1 → **0** |
+| 100 usuarios (rampa 50) | 10,83 s → **3,10 s** | 32,15 s → **11,31 s** | 8,65 → **23,91** | 1 → **0** |
+| 200 usuarios (rampa 30) | 15,33 s → **6,28 s** | 47,61 s → **36,42 s** | 8,44 → **3,58** | 1 → **2** |
+| 500 usuarios (rampa 50) | — → **16,76 s** | — → **54,82 s** | — → **7,99** | — → **4** |
+
+"Antes" corresponde a la Entrega 3 (Docker Compose, gateway con un solo proceso y ~1 minuto por corrida); "después" corresponde a la Entrega 4 (Kubernetes en Minikube, corridas de hasta 60 segundos con prueba adicional de estrés a 500 usuarios). Las optimizaciones aplicadas sobre los servicios evaluados (`api-gateway`, `ms-usuarios` y `ms-analitica`):
+
+- El `api-gateway` opera con 4 trabajadores (`PHP_CLI_SERVER_WORKERS=4`) y 2 réplicas detrás de un Service con `HorizontalPodAutoscaler` (2 a 5 réplicas).
+- `ms-usuarios` corre con 2 réplicas detrás de su `ClusterIP`, repartiendo la carga de validación de tokens y autenticación.
+- `ms-analitica` se desplegó con almacenamiento persistente dedicado (`analitica-db-pvc` y `analitica-models-pvc`) y comunicación interna directa hacia el Gateway para consultar existencias.
+
+**Lectura de los resultados**
+
+- **Estabilidad de `ms-analitica` bajo carga normal y media:** En la Entrega 3 el microservicio de Analítica presentaba fallos incluso con pocos usuarios: con 20 usuarios (rampa 5) falló `/segmentation` (Bodega 1), con 100 usuarios falló `/predictions` (Bodegas 2-3) y con 200 usuarios falló `/suggestions` por *timeouts* cercanos a los 30 s. En la Entrega 4, tras migrar a Kubernetes, `ms-analitica` completó **0 fallos** tanto en 20 como en 100 usuarios, reduciendo su latencia promedio de ~2,6–3,9 s a **64–72 ms** en 20 usuarios y a **1,45–1,88 s** en 100 usuarios (cumpliendo RNF06).
+- **Mejora de latencia y rendimiento en 20 y 100 usuarios:** Con 20 usuarios la latencia promedio bajó un **96 %** (de 2,31 s a 85,03 ms) y el rendimiento subió de 5,49 a 13,11 peticiones/s. Con 100 usuarios el promedio bajó de 10,83 s a **3,10 s** y el *rendimiento* casi se triplicó (de 8,65 a **23,91 peticiones/s**).
+- **Reducción de métodos ejecutados y punto de ruptura desde 200 usuarios (ramp 30) y 500 usuarios (ramp 50):** En las pruebas de estrés de 200 usuarios (45 s) y 500 usuarios (60 s) el sistema vuelve a saturarse en un solo nodo local de Minikube, apareciendo 2 y 4 fallos respectivamente en `ms-analitica` (`/predictions`, `/segmentation` y `/suggestions`). Se observa además que, a mayor concurrencia y tasa de subida (*ramp-up*), se ejecutan menos métodos del flujo: cada usuario virtual en Locust debe completar primero `on_start()` (dos `POST /auth/login` para Admin y Operador) antes de pasar a las demás pruebas, y al ser usuarios bloqueantes que esperan respuesta antes de lanzar la siguiente petición, la cola en el cálculo criptográfico de contraseñas retiene a los hilos (en 500 usuarios, 463 de las 480 peticiones completadas correspondieron al login inicial). Cabe señalar que, aunque se configuró una duración de 60 s en las opciones avanzadas de Locust para todas las corridas, los reportes registraron intervalos efectivos menores bajo alta carga: 24 s en la prueba de 100 usuarios y 45 s en la de 200 usuarios.
+
 ## Documentación del proyecto
 
 ### Entregable 1 y 2
