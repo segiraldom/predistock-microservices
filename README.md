@@ -107,7 +107,7 @@ curl -s -X POST http://localhost:8000/api/usuarios/auth/login \
 curl -s -H "Authorization: Bearer <TOKEN>" "http://localhost:8000/api/catalogo/productos?page_size=5"
 curl -s -H "Authorization: Bearer <TOKEN>" "http://localhost:8000/api/existencias/stock?bodega_id=1"
 
-# 3. Entrenar la analítica (requiere rol ADMIN)
+# 3. Entrenar la analítica (roles ADMIN o ANALISTA)
 curl -s -X POST -H "Authorization: Bearer <TOKEN>" -H "Content-Type: application/json" -d "{}" \
   http://localhost:8000/api/analytics/train
 ```
@@ -186,10 +186,11 @@ Los Services se llaman igual que en `docker-compose.yml`, así las URLs entre mi
 
 Todos los comandos se ejecutan desde la raíz del repositorio. No se necesita el archivo `.env`: la configuración está en los ConfigMap y Secret.
 
-**1. Iniciar Minikube**
+**1. Iniciar Minikube y habilitar las métricas** (el HorizontalPodAutoscaler del gateway las necesita)
 
 ```bash
 minikube start
+minikube addons enable metrics-server
 kubectl get nodes
 ```
 
@@ -286,15 +287,17 @@ kubectl delete namespace predistock     # BORRA el despliegue, los volúmenes y 
 | Pod que no arranca | Revisar los eventos con `kubectl describe pod -n predistock <nombre>` y la salida con `kubectl logs`. |
 | `namespaces "predistock" not found` | Falta aplicar `namespace.yaml` (paso 3). |
 | El frontend carga pero el inicio de sesión no responde | La imagen del frontend se compiló con otra dirección del gateway (por ejemplo, otra IP de Minikube). Repetir la construcción del frontend (paso 2) y reiniciarlo con `kubectl rollout restart deployment/frontend -n predistock`. |
-| `kubectl get hpa` muestra `<unknown>` en la CPU | El HPA tarda un par de minutos en recibir métricas; si persiste, habilitar el complemento con `minikube addons enable metrics-server`. |
+| `kubectl get hpa` muestra `<unknown>` en la CPU | El HPA tarda un par de minutos en recibir métricas; si persiste, comprobar que se habilitó `metrics-server` (paso 1). |
 
 ## Pruebas
 
 ### Pruebas automáticas de cada microservicio
 
 ```bash
-docker compose exec ms-catalogo python manage.py test catalogo        # 122 pruebas
-docker compose exec ms-existencias python manage.py test inventario   # 98 pruebas
+kubectl exec -n predistock deploy/ms-catalogo -- python manage.py test catalogo        # 122 pruebas (Kubernetes)
+kubectl exec -n predistock deploy/ms-existencias -- python manage.py test inventario   # 98 pruebas (Kubernetes)
+docker compose exec ms-catalogo python manage.py test catalogo        # 122 pruebas (Docker Compose)
+docker compose exec ms-existencias python manage.py test inventario   # 98 pruebas (Docker Compose)
 cd ms-notificaciones && npm install && npm test                       # 35 pruebas (jest)
 cd ms-usuarios && npm install && npm test                            # 4 pruebas (jest)
 docker compose exec ms-analitica python -m pytest tests               # pytest

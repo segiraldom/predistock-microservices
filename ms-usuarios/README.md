@@ -19,13 +19,13 @@ Para la representación del modelo de datos se utilizó DBDiagram. El código fu
 **Decisiones principales**
 - **Roles fijos** (ADMIN, OPERADOR_BODEGA, ANALISTA): se cargan como datos iniciales y sus permisos se definen por ruta en el API Gateway.
 - **Contraseñas como hash bcrypt** (RNF07): nunca se guarda ni se devuelve la contraseña.
-- **JWT sin estado:** el token no se guarda en el servidor; el Gateway verifica su firma y su expiración. Por eso no existe una tabla de sesiones. Al cerrar sesión, el cliente descarta el token, que sigue vigente hasta su expiración (duración corta).
+- **JWT sin estado:** el token no se guarda en el servidor; el Gateway verifica su firma y su expiración. Por eso no existe una tabla de sesiones. Al cerrar sesión, el cliente descarta el token, que sigue vigente hasta su expiración (12 horas). Por la misma razón, un usuario dado de baja ya no puede iniciar sesión, pero un token que ya tenía sigue siendo válido hasta que vence.
 - **`tokens_recuperacion`:** guarda solo el hash del token enviado por correo, con expiración y de un solo uso.
 - **Baja lógica** (`activo`): un usuario no se elimina porque aparece en el kardex como responsable de movimientos.
 
 ## Contrato de API
 
-Contrato OpenAPI: [`docs/usuarios-openapi.yaml`](docs/usuarios-openapi.yaml). Para visualizarlo, copiar su contenido en [Swagger Editor](https://editor.swagger.io/).
+Contrato OpenAPI: [`docs/usuarios-openapi.yaml`](docs/usuarios-openapi.yaml). Para visualizarlo, copiar su contenido en [Swagger Editor](https://editor.swagger.io/). El contrato incluye `GET /usuarios/{id}`, que aún no está implementado (ver [Endpoints principales](#endpoints-principales)).
 
 ![Autenticación](docs/Contratos_api/Autenticación.png)
 
@@ -44,7 +44,8 @@ Rutas vía Gateway (prefijo `/api/usuarios`). La tabla completa de permisos est�
 | `/auth/cambiar-password` | PUT | Sí | Cambia la contraseña conociendo la actual |
 | `/auth/logout` | POST | Sí | Cierre de sesión (el cliente descarta el token) |
 | `/usuarios` | GET, POST | Sí (ADMIN) | Lista y crea usuarios |
-| `/usuarios/{id}` | PUT, DELETE | Sí (ADMIN) | Actualiza, asigna rol y bodega, o da de baja |
+| `/usuarios/{id}` | PUT | Sí (ADMIN) | Actualiza, asigna rol y bodega; la baja lógica se hace con `{"activo": false}` (así lo hace el frontend) |
+| `/usuarios/{id}` | DELETE | Sí (ADMIN) | **Limitación conocida:** la ruta existe pero no cambia el usuario; para darlo de baja usar `PUT` con `activo: false` |
 | `/roles` | GET | Sí | Catálogo de roles |
 | `/health` | GET | No | Estado del servicio (solo red interna) |
 
@@ -80,7 +81,7 @@ Al arrancar, el servicio crea las tablas si no existen (`initDb`). El puerto 300
 | `PORT` | Puerto de Express (3000) |
 | `DATABASE_URL` | Conexión a `autentificacion_db` |
 | `JWT_SECRET` | Clave con la que se firman los tokens; **debe ser la misma que usa el API Gateway** |
-| `JWT_EXPIRES_IN` | Duración del token (por ejemplo `8h` en Kubernetes) |
+| `JWT_EXPIRES_IN` | **No se usa:** la duración del token está fija en 12 horas en `controllers/authController.js`, aunque el ConfigMap define `8h` |
 | `NODE_ENV` | Con `production` no se escribe el token de recuperación en el log |
 
 En Compose salen del `.env` de la raíz; en Kubernetes, del ConfigMap `usuarios-config` y el Secret `usuarios-secret`.

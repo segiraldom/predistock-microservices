@@ -88,7 +88,8 @@ Hay una plantilla en [`.env.example`](.env.example).
 Pruebas automáticas de comportamiento, en [`catalogo/tests/`](catalogo/tests/).
 
 ```bash
-docker compose exec ms-catalogo python manage.py test catalogo
+kubectl exec -n predistock deploy/ms-catalogo -- python manage.py test catalogo   # Kubernetes
+docker compose exec ms-catalogo python manage.py test catalogo                      # Docker Compose
 ```
 
 Son 122 pruebas: productos (alta, edición, baja, reactivación, filtros, paginación y detalle que consume existencias), categorías (jerarquía, ciclos, baja, reactivación), proveedores, asociación producto-proveedor (alta, cambio de precio y de principal, borrado), unidades de medida, restricciones de unicidad en la base de datos, permisos por rol y formato de errores.

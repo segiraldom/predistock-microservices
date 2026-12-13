@@ -49,7 +49,7 @@ Solo para depurar, agregar temporalmente `ports: ["5001:5001"]` al servicio en e
 
 ### Kubernetes
 
-Los manifiestos están en [`k8s/`](k8s/) (Deployment con `readinessProbe` y `livenessProbe` sobre el endpoint de salud, Service ClusterIP, ConfigMap y Secret). Se aplican con `kubectl apply -f ms-notificaciones/k8s/`; los pasos completos están en el [README principal](../README.md#despliegue-con-kubernetes-minikube).
+Los manifiestos están en [`k8s/`](k8s/) (Deployment con `readinessProbe` y `livenessProbe` sobre el endpoint de salud, Service ClusterIP y ConfigMap; no tiene Secret porque no maneja datos sensibles). Se aplican con `kubectl apply -f ms-notificaciones/k8s/`; los pasos completos están en el [README principal](../README.md#despliegue-con-kubernetes-minikube).
 
 ### Variables de entorno
 

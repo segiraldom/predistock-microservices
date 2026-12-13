@@ -41,7 +41,7 @@ Capturas por endpoint en [`docs/Contratos_api/`](docs/Contratos_api/): pipeline 
 
 ## Endpoints
 
-Rutas vía Gateway (prefijo `/api/analytics`), permitidas a los roles ADMIN y ANALISTA. El contrato OpenAPI describe el diseño de la Entrega 2; **estas son las rutas implementadas**:
+Rutas vía Gateway (prefijo `/api/analytics`), permitidas a los roles ADMIN y ANALISTA. El contrato OpenAPI (versión 1.1.0) describe exactamente estas rutas:
 
 | Ruta | Método | Descripción |
 |---|---|---|
@@ -51,11 +51,11 @@ Rutas vía Gateway (prefijo `/api/analytics`), permitidas a los roles ADMIN y AN
 | `/suggestions` | GET | Stock óptimo sugerido por producto y bodega (opcional `warehouse_id`) |
 | `/health` | GET | Estado del servicio (solo red interna, ruta `/health` sin prefijo) |
 
-En el contrato OpenAPI, `POST /pipeline/run` corresponde a `POST /train` y `GET /dashboard/indicators` aún no existe como ruta: el frontend arma el panel con `segmentation`, `predictions` y `suggestions`.
+Respecto al diseño de la Entrega 2, `POST /pipeline/run` pasó a ser `POST /train`, se agregó `GET /suggestions` y `GET /dashboard/indicators` no se implementó: el frontend arma el panel con `segmentation`, `predictions` y `suggestions`. Las capturas de `docs/Contratos_api/` corresponden a la versión anterior del contrato.
 
 ### Cómo probarlo
 
-El entrenamiento no se dispara solo y solo puede hacerlo un ADMIN. Hay que haber sembrado antes existencias (ver [README principal](../README.md)):
+El entrenamiento no se dispara solo; pueden ejecutarlo los roles ADMIN y ANALISTA. Hay que haber sembrado antes existencias (ver [README principal](../README.md)):
 
 ```bash
 TOKEN=$(curl -s -X POST http://localhost:8000/api/usuarios/auth/login -H "Content-Type: application/json" \
@@ -95,6 +95,7 @@ El puerto 5000 no se publica: se usa por el Gateway. Como el recolector llama al
 | `MODELS_STORAGE_PATH` | Carpeta de los modelos entrenados (`/app/models`, volumen persistente) |
 | `PORT` | Puerto de Flask (5000) |
 | `FLASK_ENV` | Con `development` activa el modo de depuración |
+| `JWT_SECRET` | Firma el token de servicio con el que el recolector consulta el Gateway; igual al del Gateway |
 
 ## Pruebas
 

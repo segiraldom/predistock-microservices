@@ -1,295 +1,218 @@
 openapi: 3.0.3
 info:
   title: "PrediStock - Microservicio de Analítica y Minería de Datos"
-  version: "1.0.0"
+  version: "1.1.0"
   description: |
-    API del microservicio de analítica encargada de la ejecución del pipeline de minería de datos (RFM_01 a RFM_07),
-    segmentación de existencias mediante K-Means y proyección de demanda futura con Random Forest.
-   
-    ### Capacidades del Servicio:
-    * **Pipeline Automatizado**: Limpieza, escalamiento, entrenamiento y persistencia en PVC (/app/models).
-    * **Segmentación de Rotación**: Clasificación de artículos por frecuencia de venta por bodega.
-    * **Predicción de Demanda**: Regresión basada en histórico de ventas por zona/bodega.
-    * **Métricas e Indicadores**: Cálculo de riesgos de quiebre y sugerencias de rebalanceo óptimo.
+    API del microservicio de analítica: ejecución del pipeline de minería de datos (RFM_01 a RFM_07),
+    segmentación de productos por rotación con K-Means, predicción de demanda con Random Forest y
+    sugerencias de stock óptimo.
 
+    Todas las rutas se consumen a través del API Gateway (`/api/analytics/**`), que exige un JWT
+    con rol ADMIN o ANALISTA. Los datos de origen se leen de ms-existencias, también a través del Gateway.
+
+    **Cambios respecto a la versión 1.0.0 (Entrega 2):** `POST /pipeline/run` pasó a ser `POST /train`
+    (responde `201`); se agregó `GET /suggestions`; `GET /predictions` ya no exige `product_id` y
+    devuelve una lista; `GET /dashboard/indicators` no se implementó: el frontend arma su vista de analítica
+    con `segmentation`, `predictions` y `suggestions`.
 
 servers:
-  - url: "http://localhost:5000/api/analytics"
-    description: "Entorno local / Contenedor directo"
-  - url: "http://api.predistock.local/api/analytics"
-    description: "Acceso a través de API Gateway (Laravel)"
-
+  - url: "http://localhost:8000/api/analytics"
+    description: "A través del API Gateway"
 
 tags:
   - name: "Pipeline de Minería"
-    description: "Orquestación del entrenamiento y ejecución de modelos"
   - name: "Segmentación (K-Means)"
-    description: "Análisis de rotación de existencias"
   - name: "Predicciones (Random Forest)"
-    description: "Proyecciones de demanda futura"
-  - name: "Dashboard & Indicadores"
-    description: "Sugerencias y KPIs consolidados"
+  - name: "Sugerencias de stock"
 
+security:
+  - bearerAuth: []
 
 paths:
-  /pipeline/run:
+  /train:
     post:
-      tags:
-        - "Pipeline de Minería"
+      tags: ["Pipeline de Minería"]
       summary: "Ejecuta el pipeline completo de minería de datos"
       description: |
-        Activa los procesos de extracción desde el microservicio de Existencias, limpieza de ruido,
-        normalización de variables y ajuste de hiperparámetros para K-Means y Random Forest.
-        Los modelos válidos (R2 > 0.70) se serializan en el volumen persistente montado en /app/models.
+        Extrae el histórico de movimientos y el stock actual de ms-existencias, limpia y normaliza los datos,
+        entrena K-Means y Random Forest, guarda los modelos en el volumen persistente (`/app/models`) y
+        calcula las sugerencias de stock. Un modelo Random Forest solo se acepta si R² > 0.70 (RNFM_03).
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { type: object }
       responses:
-        '200':
-          description: "Pipeline ejecutado y modelos actualizados exitosamente"
+        '201':
+          description: "Pipeline ejecutado y modelos guardados"
           content:
             application/json:
-              schema:
-                $ref: '#/components/schemas/PipelineRunResult'
+              schema: { $ref: '#/components/schemas/PipelineRunResult' }
+        '400':
+          description: "No hay movimientos históricos en ms-existencias"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401': { $ref: '#/components/responses/NoAutorizado' }
+        '403': { $ref: '#/components/responses/SinPermiso' }
         '422':
-          description: "El modelo entrenado no cumplió con la métrica mínima aceptable (RNFM_03: R2 > 0.70)"
+          description: "Los datos no alcanzan para entrenar o el modelo no superó R² > 0.70"
           content:
             application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '500':
-          description: "Error interno al procesar los conjuntos de datos"
+              schema: { $ref: '#/components/schemas/Rechazo' }
+        '503':
+          description: "ms-existencias no respondió"
           content:
             application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-
+              schema: { $ref: '#/components/schemas/ErrorEstado' }
 
   /segmentation:
     get:
-      tags:
-        - "Segmentación (K-Means)"
-      summary: "Clasificación de productos según su rotación de venta"
-      description: "Retorna la pertenencia a clústeres calculada por K-Means para los artículos en existencias."
+      tags: ["Segmentación (K-Means)"]
+      summary: "Grupo de rotación de cada producto por bodega (último modelo)"
       parameters:
-        - name: "warehouse_id"
-          in: "query"
-          description: "Filtrar por identificador de bodega específica"
-          required: false
-          schema:
-            type: "integer"
-            example: 1
+        - $ref: '#/components/parameters/WarehouseId'
       responses:
         '200':
-          description: "Listado de segmentaciones por producto y bodega"
+          description: "Lista vacía si aún no se ha entrenado"
           content:
             application/json:
               schema:
-                type: "array"
-                items:
-                  $ref: '#/components/schemas/StockSegmentation'
-
+                type: array
+                items: { $ref: '#/components/schemas/Segmentacion' }
+        '401': { $ref: '#/components/responses/NoAutorizado' }
+        '403': { $ref: '#/components/responses/SinPermiso' }
 
   /predictions:
     get:
-      tags:
-        - "Predicciones (Random Forest)"
-      summary: "Predicción de demanda futura por producto y bodega"
-      description: "Consulta el pronóstico calculado mediante regresión de Random Forest para un artículo en una ubicación específica."
+      tags: ["Predicciones (Random Forest)"]
+      summary: "Demanda estimada del siguiente periodo por producto y bodega (último modelo)"
       parameters:
-        - name: "product_id"
-          in: "query"
-          required: true
-          description: "ID único del producto"
-          schema:
-            type: "integer"
-            example: 105
-        - name: "warehouse_id"
-          in: "query"
-          required: true
-          description: "ID de la bodega regional a consultar"
-          schema:
-            type: "integer"
-            example: 2
+        - $ref: '#/components/parameters/WarehouseId'
       responses:
         '200':
-          description: "Demanda proyectada calculada para el siguiente periodo"
+          description: "Lista vacía si aún no se ha entrenado"
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/DemandPrediction'
-        '404':
-          description: "No existen proyecciones registradas para los parámetros solicitados"
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                type: array
+                items: { $ref: '#/components/schemas/Prediccion' }
+        '401': { $ref: '#/components/responses/NoAutorizado' }
+        '403': { $ref: '#/components/responses/SinPermiso' }
 
-
-  /dashboard/indicators:
+  /suggestions:
     get:
-      tags:
-        - "Dashboard & Indicadores"
-      summary: "Indicadores clave y recomendaciones de abastecimiento"
-      description: "Devuelve métricas de artículos de baja rotación, riesgos inminentes de quiebre de existencias y balanceo óptimo."
+      tags: ["Sugerencias de stock"]
+      summary: "Stock óptimo sugerido por producto y bodega (último modelo)"
+      parameters:
+        - $ref: '#/components/parameters/WarehouseId'
+        - name: status
+          in: query
+          required: false
+          schema: { type: string, enum: [RIESGO_QUIEBRE, SOBRESTOCK, OPTIMO] }
       responses:
         '200':
-          description: "Resumen general para la interfaz del dashboard"
+          description: "Lista vacía si aún no se ha entrenado"
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/DashboardIndicators'
-
+                type: array
+                items: { $ref: '#/components/schemas/Sugerencia' }
+        '401': { $ref: '#/components/responses/NoAutorizado' }
+        '403': { $ref: '#/components/responses/SinPermiso' }
 
 components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    WarehouseId:
+      name: warehouse_id
+      in: query
+      required: false
+      description: "Filtra por bodega"
+      schema: { type: integer, example: 1 }
+
+  responses:
+    NoAutorizado:
+      description: "Token ausente, inválido o vencido (lo responde el Gateway)"
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    SinPermiso:
+      description: "El rol no es ADMIN ni ANALISTA (lo responde el Gateway)"
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+
   schemas:
     PipelineRunResult:
-      type: "object"
+      type: object
       properties:
-        status:
-          type: "string"
-          example: "success"
-        execution_time_seconds:
-          type: "number"
-          example: 14.82
-        models_trained:
-          type: "array"
-          items:
-            $ref: '#/components/schemas/TrainedModel'
-
-
-    TrainedModel:
-      type: "object"
-      properties:
-        id:
-          type: "integer"
-          example: 1
-        model_type:
-          type: "string"
-          example: "RandomForestRegressor"
-        version:
-          type: "string"
-          example: "v1.2.0"
-        file_path:
-          type: "string"
-          example: "/app/models/rf_demand_20261017.joblib"
+        status: { type: string, example: "success" }
+        version: { type: string, example: "v_20261212_223320" }
+        records_processed: { type: integer, example: 1988 }
         metrics:
-          type: "object"
+          type: object
           properties:
-            r2_score:
-              type: "number"
-              example: 0.784
-            rmse:
-              type: "number"
-              example: 8.42
-        created_at:
-          type: "string"
-          format: "date-time"
-          example: "2026-10-17T18:30:00Z"
+            kmeans:
+              type: object
+              properties:
+                n_clusters: { type: integer, example: 3 }
+                inertia: { type: number, example: 9.14 }
+                silhouette_score: { type: number, example: 0.68 }
+            random_forest:
+              type: object
+              properties:
+                r2_score: { type: number, example: 0.90 }
+                rmse: { type: number, example: 86.8 }
 
-
-    StockSegmentation:
-      type: "object"
+    Segmentacion:
+      type: object
       properties:
-        id:
-          type: "integer"
-          example: 45
-        model_id:
-          type: "integer"
-          example: 1
-        product_id:
-          type: "integer"
-          example: 201
-        warehouse_id:
-          type: "integer"
-          example: 1
-        cluster_group:
-          type: "integer"
-          description: "0 = Baja rotación, 1 = Media, 2 = Alta rotación"
-          example: 0
-        updated_at:
-          type: "string"
-          format: "date-time"
-          example: "2026-10-17T18:32:00Z"
+        id: { type: integer }
+        product_id: { type: integer, example: 1 }
+        warehouse_id: { type: integer, example: 1 }
+        cluster_group: { type: integer, description: "0 = baja, 1 = media, 2 = alta rotación", example: 2 }
+        rotation_type: { type: string, enum: [Baja, Media, Alta] }
+        updated_at: { type: string, format: date-time }
 
-
-    DemandPrediction:
-      type: "object"
+    Prediccion:
+      type: object
       properties:
-        id:
-          type: "integer"
-          example: 12
-        model_id:
-          type: "integer"
-          example: 1
-        product_id:
-          type: "integer"
-          example: 105
-        warehouse_id:
-          type: "integer"
-          example: 2
-        predicted_demand:
-          type: "number"
-          format: "float"
-          example: 320.5
-        target_period:
-          type: "string"
-          format: "date"
-          example: "2026-11-01"
-        generated_at:
-          type: "string"
-          format: "date-time"
-          example: "2026-10-17T18:32:00Z"
+        id: { type: integer }
+        product_id: { type: integer, example: 1 }
+        warehouse_id: { type: integer, example: 1 }
+        predicted_demand: { type: number, example: 320.5 }
+        target_period: { type: string, format: date, example: "2027-01-01" }
+        generated_at: { type: string, format: date-time }
 
-
-    StockSuggestion:
-      type: "object"
+    Sugerencia:
+      type: object
       properties:
-        id:
-          type: "integer"
-          example: 8
-        model_id:
-          type: "integer"
-          example: 1
-        product_id:
-          type: "integer"
-          example: 105
-        warehouse_id:
-          type: "integer"
-          example: 2
-        optimal_stock:
-          type: "integer"
-          example: 400
-        status:
-          type: "string"
-          example: "reabastecer"
-        created_at:
-          type: "string"
-          format: "date-time"
-          example: "2026-10-17T18:32:00Z"
+        id: { type: integer }
+        product_id: { type: integer, example: 1 }
+        warehouse_id: { type: integer, example: 1 }
+        optimal_stock: { type: integer, example: 400 }
+        status: { type: string, enum: [RIESGO_QUIEBRE, SOBRESTOCK, OPTIMO] }
+        created_at: { type: string, format: date-time }
 
-
-    DashboardIndicators:
-      type: "object"
+    Error:
+      type: object
       properties:
-        dead_stock_risk_count:
-          type: "integer"
-          example: 14
-        stock_out_warnings:
-          type: "integer"
-          example: 3
-        suggestions:
-          type: "array"
-          items:
-            $ref: '#/components/schemas/StockSuggestion'
+        error: { type: string, example: "No se encontraron movimientos históricos" }
 
-
-    ErrorResponse:
-      type: "object"
+    ErrorEstado:
+      type: object
       properties:
-        error:
-          type: "string"
-          example: "ModelTrainingError"
-        message:
-          type: "string"
-          example: "El modelo Random Forest no superó el umbral R^2 mínimo aceptable (0.70)."
+        status: { type: string, example: "error" }
+        message: { type: string, example: "No fue posible consultar ms-existencias" }
 
-
-
+    Rechazo:
+      type: object
+      properties:
+        status: { type: string, example: "rejected" }
+        detail: { type: string, example: "El modelo no superó R² > 0.70" }

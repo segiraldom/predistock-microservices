@@ -77,7 +77,8 @@ Hay una plantilla en [`.env.example`](.env.example).
 Pruebas automáticas de comportamiento, en [`inventario/tests/`](inventario/tests/). Son distintas de las pruebas de rendimiento con Locust.
 
 ```bash
-docker compose exec ms-existencias python manage.py test inventario
+kubectl exec -n predistock deploy/ms-existencias -- python manage.py test inventario   # Kubernetes
+docker compose exec ms-existencias python manage.py test inventario                      # Docker Compose
 ```
 
 Son 98 pruebas: bodegas, stock, movimientos (saldo, lotes FEFO, permisos, alertas, kardex), traslados, devoluciones, órdenes de compra, reportes y la integración con catálogo simulada. Una de ellas lanza dos salidas simultáneas sobre el mismo saldo para comprobar el bloqueo de fila, y solo se ejecuta sobre PostgreSQL.
